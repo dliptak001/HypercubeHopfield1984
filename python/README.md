@@ -8,9 +8,10 @@
 
 This package is the **Python** surface for HypercubeHopfield1984
 (`import hypercube_hopfield1984`).
-Full API reference: **[docs/Python_SDK.md](https://github.com/dliptak001/HypercubeHopfield1984/blob/master/docs/Python_SDK.md)**.
-C++ integration guide: **[docs/CPP_SDK.md](https://github.com/dliptak001/HypercubeHopfield1984/blob/master/docs/CPP_SDK.md)**.
-Project home: **[github.com/dliptak001/HypercubeHopfield1984](https://github.com/dliptak001/HypercubeHopfield1984)**.
+
+- Full API reference: **[docs/Python_SDK.md](https://github.com/dliptak001/HypercubeHopfield1984/blob/master/docs/Python_SDK.md)**
+- C++ integration guide: **[docs/CPP_SDK.md](https://github.com/dliptak001/HypercubeHopfield1984/blob/master/docs/CPP_SDK.md)**
+- Project home: **[github.com/dliptak001/HypercubeHopfield1984](https://github.com/dliptak001/HypercubeHopfield1984)**
 
 HypercubeHopfield1984 is Hopfield's **graded associative memory**, the
 model of J. J. Hopfield's 1984 paper, "Neurons with graded response have
@@ -149,18 +150,12 @@ follow one rule, gain = 7.56 / degree and input gain = degree / 12.6.
 
 ## Features
 
-- **One class**: `hypercube_hopfield1984.Hopfield` is the whole product surface
-- **`train` / `latch` / `energy`**: exposed one-to-one with the C++ API
-- **`train_batch`**: many patterns and passes in one call, with the same weights as the loop
-- **`latch_batch`**: many patterns latched in one call, with the same cubes as the loop
-- **dim 1 through 31**: N = 2ᵈⁱᵐ vertices; `distance` picks the degree, the capacity lever
+- **One class**: `Hopfield`, with `train`, `latch`, and `energy` one-to-one with the C++ API
+- **Batch calls**: `train_batch` and `latch_batch` take many patterns in one call and give the same result as the loop
 - **Graded throughout**: states and weights are floats in [−1, 1]; nothing is rounded to ±1
-- **Short exposures tile**: a 2ᵏ pattern repeats onto every copy of the low-k cube
-- **Latch record**: `sweep_count` and `at_rest` say how the last settle ended
-- **Weights as NumPy**: `net.weights` (settable), row-major N × degree
-- **Save / load**: `save` / `load` (pickle: config + weights)
-- **NumPy float32**: arrays converted for you; prefer contiguous float32
-- **GIL released** during `latch`, `latch_batch`, `train`, `train_batch`, `energy`, and a weights load
+- **dim 1 through 31**: N = 2ᵈⁱᵐ vertices; `distance` picks the degree, the capacity lever
+- **Weights as NumPy**: `net.weights` (settable); `save` / `load` pickle the config and the weights
+- **GIL released** during training, latching, and `energy`, so instances on separate threads run in parallel
 
 ---
 
@@ -177,8 +172,14 @@ is there to open or download; it is not added to your machine by pip.
 |--------|----------------|
 | [shaper.py](https://github.com/dliptak001/HypercubeHopfield1984/blob/master/python/examples/shaper.py) | Store the fifty bundled exemplars, then latch a stored, a damaged, and a novel pattern; the latch energy tells them apart |
 
+To run it, download the repository, install the package, and start the
+script. The script reads `data/exemplars.bin` from the downloaded
+repository, which is why the script file alone is not enough.
+
 ```bash
-# from a clone of HypercubeHopfield1984, after: pip install hypercube-hopfield1984
+git clone https://github.com/dliptak001/HypercubeHopfield1984.git
+cd HypercubeHopfield1984
+pip install hypercube-hopfield1984
 python python/examples/shaper.py
 ```
 
@@ -197,13 +198,13 @@ python python/examples/shaper.py
 
 ## Ecosystem
 
+- **[HypercubeLCN](https://github.com/dliptak001/HypercubeLCN)**: the locally connected net, every weight trained.
 - **[HypercubeCascade](https://github.com/dliptak001/HypercubeCascade)**: both frozen stages in series + thin readout.
 - **[HypercubeCNN](https://github.com/dliptak001/HypercubeCNN)**: cube-native conv stack with shared kernels.
 - **[HypercubeESN](https://github.com/dliptak001/HypercubeESN)**: echo-state / reservoir computing on streams.
 - **[HypercubeEtalon](https://github.com/dliptak001/HypercubeEtalon)**: frozen etalon transit + thin readout.
 - **[HypercubeHopfield](https://github.com/dliptak001/HypercubeHopfield)**: the modern Hopfield network; clean retrieval from a cue.
 - **[HypercubeHopfield1984](https://github.com/dliptak001/HypercubeHopfield1984)**: Hopfield's 1984 graded memory; a shaper, not a recall.
-- **[HypercubeLCN](https://github.com/dliptak001/HypercubeLCN)**: the locally connected net, every weight trained.
 - **[HypercubeWorldModel](https://github.com/dliptak001/HypercubeWorldModel)**: frozen WTF encoder + trained LCN predictor and decoder.
 - **[HypercubeWTF](https://github.com/dliptak001/HypercubeWTF)**: frozen reservoir orbit + thin readout.
 

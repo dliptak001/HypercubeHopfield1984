@@ -12,17 +12,23 @@ installed package.
 These files live in the GitHub repository. They are not part of `pip install`
 — use the [Quick start](../README.md#quick-start) if you only want a snippet.
 
-From a clone of HypercubeHopfield1984 (repository root), after installing
-the package:
+Download the repository, install the package, and start the script from
+the repository's top folder:
 
 ```bash
+git clone https://github.com/dliptak001/HypercubeHopfield1984.git
+cd HypercubeHopfield1984
 pip install hypercube-hopfield1984
-# or from this tree:  pip install ./python
 python python/examples/shaper.py
 ```
 
-The script reads `data/exemplars.bin` from the clone. Without it the
-patterns are synthesized from a fixed seed and the run says so.
+To use the package built from the downloaded source instead of the one on
+PyPI, replace the third line with `pip install ./python`, which needs a
+C++ compiler.
+
+The script reads `data/exemplars.bin` from the downloaded repository.
+Without it the patterns are synthesized from a fixed seed and the run says
+so.
 
 ## What these are not
 
