@@ -118,9 +118,8 @@ operating points, is in [docs/hopfield.md](docs/hopfield.md).
 #include "Hopfield.h"
 
 HopfieldConfig cfg{
-    .dim = 10, .gain = 0.03f, .sweep_budget = 64, .rest_tolerance = 0.01f,
-    .eta = 0.003f, .input_gain = 20.f, .distance = 5,
-};
+    .dim = 10, .gain = 0.03f, .eta = 0.003f,
+};                  // unless set, distance is dim / 2 = 5 and input gain 0.6 / gain = 20
 Hopfield net(cfg);
 
 std::vector<float> pattern(1024);       // 2^k values, k <= dim, in [-1, 1]
@@ -154,8 +153,7 @@ pip install hypercube-hopfield1984
 ```python
 import hypercube_hopfield1984 as hh
 
-net = hh.Hopfield(dim=10, gain=0.03, sweep_budget=64, rest_tolerance=0.01,
-                  eta=0.003, input_gain=20.0, distance=5)
+net = hh.Hopfield(dim=10, gain=0.03, eta=0.003)
 for _ in range(50):
     net.train(pattern)                  # 2^k float32 values, k <= dim
 latch = net.latch(pattern)              # (N,) float32: the settled cube
@@ -242,7 +240,7 @@ Apache License 2.0. See [LICENSE](LICENSE).
 | dim | Cube dimension, 1 through 31. |
 | N | Vertex count, 2ᵈⁱᵐ. The length of a cube. |
 | v, u | Vertices: integer indices from 0 through N − 1. u is a neighbor of v. |
-| distance | Hamming distance between neighbors, 1 through max(1, dim/2). |
+| distance | Hamming distance between neighbors, 1 through max(1, dim/2). Left unset it is max(1, dim/2). |
 | mask | An index with exactly `distance` bits set. A neighbor of v is v XOR a mask. |
 | degree | Neighbors per vertex, C(dim, distance). |
 | popcount | The number of 1-bits in an index. A sweep rewrites the even-popcount vertices, then the odd. |
@@ -252,11 +250,11 @@ Apache License 2.0. See [LICENSE](LICENSE).
 | hᵥ | Local field at vertex v: the weighted sum over its neighbors plus the input current. |
 | eᵥ, eᵤ | The pattern's value at vertex v, or u. |
 | gain | Scale on hᵥ inside tanh. |
-| input gain | Scale of the input current, input gain · eᵥ. |
+| input gain | Scale of the input current, input gain · eᵥ. Left unset it is 0.6 / gain. |
 | cosine, RMS | The scores: cosine similarity between a latch and a pattern, and the root mean square of their difference. |
 | sweep | One in-place rewrite of every even-popcount vertex in index order, then every odd-popcount vertex. |
 | settle | Sweeps repeated until one moves every vertex by at most the rest tolerance, or the sweep budget is spent. |
-| rest tolerance | The largest move at one vertex that still counts as rest, 0 or more. Zero means bit-for-bit equality. Reaching it ends the settle at rest. |
-| sweep budget | The most sweeps one settle will run, 1 or more. A cube still moving when the budget is spent stops there, not at rest. |
+| rest tolerance | The largest move at one vertex that still counts as rest, 0.001 or more; 0.01 unless set. Reaching it ends the settle at rest. |
+| sweep budget | The most sweeps one settle will run, 1 through 20; 10 unless set. A cube still moving when the budget is spent stops there, not at rest. |
 | η | The training step per pattern on an edge weight. |
 | P | The number of stored patterns. |

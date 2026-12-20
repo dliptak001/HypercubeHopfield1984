@@ -34,7 +34,7 @@
 constexpr HopfieldConfig kConfig{
     .dim = 10,
     .gain = 0.03f,
-    .sweep_budget = 64,
+    .sweep_budget = 10,
     .rest_tolerance = 0.01f,
     .eta = 0.003f,
     .input_gain = 20.f,

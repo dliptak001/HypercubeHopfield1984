@@ -12,8 +12,7 @@ Quick start::
     import numpy as np
     import hypercube_hopfield1984 as hh
 
-    net = hh.Hopfield(dim=10, gain=0.03, sweep_budget=64, eta=0.003,
-                      rest_tolerance=0.01, input_gain=20.0, distance=5)
+    net = hh.Hopfield(dim=10, gain=0.03, eta=0.003)
     for _ in range(50):
         net.train(pattern)          # 2^k float32 values, k <= dim
     latch = net.latch(pattern)      # (N,) float32, N = 2^dim
@@ -41,6 +40,8 @@ __all__ = ["Hopfield", "__version__"]
 # Valid hypercube dimensions (matches the C++ constructor's [1, 31] check).
 _DIM_MIN = 1
 _DIM_MAX = 31
+# Most sweeps one settle may be given (matches the C++ constructor's check).
+_SWEEP_BUDGET_MAX = 20
 
 
 def _to_float32(arr):
@@ -93,25 +94,28 @@ class Hopfield:
     gain : float
         Scale on the local field inside tanh. Finite, > 0. Of order
         1 / degree keeps a trained field in tanh's working range.
-    sweep_budget : int
-        Most sweeps one settle will run. >= 1.
     eta : float
         Step one exposure adds to an edge weight. Finite, > 0.
+    sweep_budget : int
+        Most sweeps one settle will run, 1 to 20. Default 10. A settle
+        stops sooner, as soon as a sweep comes to rest.
     rest_tolerance : float
         Largest move at any vertex for a sweep to count as rest. Finite,
-        >= 0. Default 0: every written float must equal the old one.
-    input_gain : float
+        >= 0.001. Default 0.01.
+    input_gain : float, optional
         Scale of the input current ``input_gain * e_v`` held on every
-        vertex during a settle. Finite, >= 0. Default 1. Of order
-        degree / 10 balances the weight sum.
+        vertex during a settle. Finite, >= 0; 0 makes the exposure a
+        starting state only. Default ``0.6 / gain``, which puts
+        ``gain * input_gain`` at the 0.6 of the measured operating points.
     seed : int
         Seeds the starting weights when ``init_scale`` > 0. Default 0.
     init_scale : float
         Scale of the starting weights, in [0, 1]. Default 0, Hopfield's
         model: every weight starts at 0.
-    distance : int
-        Hamming distance between neighbors, 1 to max(1, dim // 2).
-        Default 1, the hypercube itself.
+    distance : int, optional
+        Hamming distance between neighbors, 1 to max(1, dim // 2); 1 is the
+        hypercube itself. Default max(1, dim // 2), the distance with the
+        most neighbors and so the largest weight matrix.
 
     Notes
     -----
@@ -130,21 +134,32 @@ class Hopfield:
         dim: int,
         *,
         gain: float,
-        sweep_budget: int,
         eta: float,
-        rest_tolerance: float = 0.0,
-        input_gain: float = 1.0,
+        sweep_budget: int = 10,
+        rest_tolerance: float = 0.01,
+        input_gain: float | None = None,
         seed: int = 0,
         init_scale: float = 0.0,
-        distance: int = 1,
+        distance: int | None = None,
     ):
         dim = _as_index("dim", dim)
         if not (_DIM_MIN <= dim <= _DIM_MAX):
             raise ValueError(f"dim must be in [{_DIM_MIN}, {_DIM_MAX}], got {dim}")
         sweep_budget = _as_index("sweep_budget", sweep_budget)
-        if not (1 <= sweep_budget < 2**64):
-            raise ValueError(f"sweep_budget must be in [1, 2**64), got {sweep_budget}")
+        if not (1 <= sweep_budget <= _SWEEP_BUDGET_MAX):
+            raise ValueError(
+                f"sweep_budget must be in [1, {_SWEEP_BUDGET_MAX}], got {sweep_budget}"
+            )
+        if distance is None:
+            distance = max(1, dim // 2)
         distance = _as_index("distance", distance)
+        unset_input_gain = input_gain is None
+        if unset_input_gain:
+            input_gain = -1.0               # the core's "unset": 0.6 / gain
+        else:
+            input_gain = _as_float("input_gain", input_gain)
+            if input_gain < 0.0:
+                raise ValueError(f"input_gain must be >= 0, got {input_gain}")
         if not (1 <= distance <= max(1, dim // 2)):
             raise ValueError(
                 f"distance must be in [1, {max(1, dim // 2)}] for dim {dim}, got {distance}"
@@ -158,7 +173,7 @@ class Hopfield:
             "sweep_budget": sweep_budget,
             "eta": _as_float("eta", eta),
             "rest_tolerance": _as_float("rest_tolerance", rest_tolerance),
-            "input_gain": _as_float("input_gain", input_gain),
+            "input_gain": input_gain,
             "seed": seed,
             "init_scale": _as_float("init_scale", init_scale),
             "distance": distance,
@@ -173,6 +188,8 @@ class Hopfield:
                 f"{4 * n * degree:,} bytes (N = {n:,} x degree {degree:,} floats) "
                 "and does not fit in memory"
             ) from None
+        if unset_input_gain:                # the value in use, as the core holds it
+            self._ctor["input_gain"] = float(self._core.input_gain)
 
     # ── Latch and train ──
 

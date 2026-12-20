@@ -17,7 +17,7 @@ import hypercube_hopfield1984 as hh
 
 
 def make_net(dim=6, distance=1, **kw):
-    args = dict(dim=dim, gain=0.1, sweep_budget=32, rest_tolerance=0.001,
+    args = dict(dim=dim, gain=0.1, sweep_budget=20, rest_tolerance=0.001,
                 eta=0.01, input_gain=5.0, seed=3, init_scale=0.0, distance=distance)
     args.update(kw)
     return hh.Hopfield(**args)
@@ -40,7 +40,7 @@ def test_sizes_and_accessors():
     assert net.num_weights == 64 * 15
     assert net.weights.shape == (64 * 15,) and net.weights.dtype == np.float32
     assert not np.any(net.weights)
-    assert net.gain == pytest.approx(0.1) and net.sweep_budget == 32
+    assert net.gain == pytest.approx(0.1) and net.sweep_budget == 20
     assert net.eta == pytest.approx(0.01) and net.input_gain == pytest.approx(5.0)
     assert net.rest_tolerance == pytest.approx(0.001)
     assert net.seed == 3 and net.init_scale == 0.0
@@ -58,13 +58,33 @@ def test_dim_bounds():
 def test_bad_config_throws():
     for kw in (
         dict(gain=0.0), dict(gain=float("inf")), dict(gain=float("nan")),
-        dict(sweep_budget=0), dict(rest_tolerance=-1.0), dict(rest_tolerance=float("nan")),
-        dict(eta=0.0), dict(input_gain=-0.5), dict(init_scale=1.5), dict(init_scale=-0.1),
+        dict(sweep_budget=0), dict(sweep_budget=21),
+        dict(rest_tolerance=-1.0), dict(rest_tolerance=float("nan")),
+        dict(rest_tolerance=0.0), dict(rest_tolerance=0.0005),
+        dict(eta=0.0), dict(input_gain=-0.5), dict(input_gain=-1.0),
+        dict(init_scale=1.5), dict(init_scale=-0.1),
         dict(distance=0), dict(distance=4), dict(seed=-1),
     ):
         with pytest.raises(ValueError):
             make_net(**kw)
     make_net(input_gain=0.0)  # allowed
+    make_net(sweep_budget=1); make_net(rest_tolerance=0.001)   # the two floors
+
+
+@pytest.mark.parametrize("dim", [1, 6, 7])
+def test_defaults(dim):
+    # Only the three arguments with no default.
+    net = hh.Hopfield(dim=dim, gain=0.1, eta=0.01)
+    half = max(1, dim // 2)
+    assert net.distance == half and net.config["distance"] == half
+    assert net.degree == math.comb(dim, half)
+    assert net.sweep_budget == 10
+    assert net.rest_tolerance == pytest.approx(0.01)
+    assert net.input_gain == pytest.approx(6.0)          # 0.6 / gain
+    assert net.config["input_gain"] == net.input_gain    # the value in use
+    assert net.seed == 0 and net.init_scale == 0.0
+    twin = hh.Hopfield(**net.config)                     # rebuilds the same network
+    assert twin.config == net.config
 
 
 @pytest.mark.parametrize("kind", [int, np.int64, np.uint8, np.int32])
@@ -186,7 +206,7 @@ def test_short_exposure_tiles():
 
 def test_latch_and_train_contracts():
     rng = np.random.default_rng(11)
-    net = make_net(dim=6, distance=3, sweep_budget=64)
+    net = make_net(dim=6, distance=3)
     e = random_pattern(64, rng)
     for _ in range(20):
         net.train(e)
@@ -195,7 +215,7 @@ def test_latch_and_train_contracts():
     net.latch(e)
     assert net.latched
     np.testing.assert_array_equal(net.weights, w_before)
-    assert 1 <= net.sweep_count <= 64
+    assert 1 <= net.sweep_count <= 20
     assert net.at_rest
     cube_before = net.cube
     net.train(e)
@@ -270,7 +290,7 @@ def test_train_batch_rejects_bad_arguments():
 
 
 @pytest.mark.parametrize("d", [1, 2, 3])
-@pytest.mark.parametrize("budget", [2, 32])
+@pytest.mark.parametrize("budget", [2, 20])
 @pytest.mark.parametrize("count", [1, 11, 12, 16, 17, 33])
 def test_latch_batch_matches_the_loop_exactly(d, budget, count):
     # Counts on both sides of the dozen that settle side by side and of the

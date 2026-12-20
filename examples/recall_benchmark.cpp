@@ -186,7 +186,7 @@ static std::string BuildInfo()
 
 static HopfieldConfig Cfg(size_t dim, size_t distance, float input_gain, float gain, float eta)
 {
-    return {.dim = dim, .gain = gain, .sweep_budget = 64, .rest_tolerance = 0.01f,
+    return {.dim = dim, .gain = gain, .sweep_budget = 10, .rest_tolerance = 0.01f,
             .eta = eta, .input_gain = input_gain, .seed = 0, .distance = distance};
 }
 

@@ -21,7 +21,7 @@ PASSES = 50
 DATA = pathlib.Path(__file__).resolve().parents[2] / "data" / "exemplars.bin"
 
 rng = np.random.default_rng(7)
-net = hh.Hopfield(dim=DIM, gain=0.03, sweep_budget=64, rest_tolerance=0.01,
+net = hh.Hopfield(dim=DIM, gain=0.03, sweep_budget=10, rest_tolerance=0.01,
                   eta=0.003, input_gain=20.0, distance=5)
 N = net.N
 

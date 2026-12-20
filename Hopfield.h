@@ -8,8 +8,8 @@
 #include <span>
 #include <vector>
 
-/// Construction parameters, fixed when the class is built. dim, gain,
-/// sweep_budget, and eta have no valid default and must be set.
+/// Construction parameters, fixed when the class is built. dim, gain, and
+/// eta have no valid default and must be set.
 /// docs/hopfield.md, "Operating points", says how to pick the values.
 struct HopfieldConfig
 {
@@ -20,12 +20,13 @@ struct HopfieldConfig
     /// it. Of order 1 / degree keeps a trained field in tanh's working range.
     float gain = 0.f;
 
-    /// Most sweeps one settle will run. >= 1.
-    size_t sweep_budget = 0;
+    /// Most sweeps one settle will run, in [1, 20]. A settle stops sooner,
+    /// as soon as a sweep comes to rest.
+    size_t sweep_budget = 10;
 
     /// Largest |next - current| at any vertex for a sweep to count as rest.
-    /// Finite, >= 0. Zero requires the written float to equal the old one.
-    float rest_tolerance = 0.f;
+    /// Finite, >= 0.001.
+    float rest_tolerance = 0.01f;
 
     /// Step one exposure adds to an edge weight. Finite, > 0. Weights are
     /// clamped to [-1, 1] and a clamped weight has lost its graded value;
@@ -34,9 +35,11 @@ struct HopfieldConfig
 
     /// Scale of the input current I_v = input_gain * e_v that the exposure
     /// applies to every field during a settle. Finite, >= 0. Zero makes the
-    /// exposure a starting state only. Of order degree / 10 balances the
-    /// weight sum.
-    float input_gain = 1.f;
+    /// exposure a starting state only. -1, the default, means 0.6 / gain,
+    /// which puts gain * input_gain at the 0.6 of the measured operating
+    /// points; the constructor fills it in and Config() returns the value
+    /// in use.
+    float input_gain = -1.f;
 
     /// Seeds the draw of the starting weights when init_scale > 0; unused
     /// otherwise. The same seed gives the same start.
@@ -49,7 +52,10 @@ struct HopfieldConfig
 
     /// Hamming distance between neighbors, in [1, max(1, dim / 2)]. Each
     /// vertex has C(dim, distance) neighbors. 1 is the hypercube itself.
-    size_t distance = 1;
+    /// Zero, the default, means max(1, dim / 2), the distance with the most
+    /// neighbors and so the largest weight matrix; the constructor fills it
+    /// in, and Config() and Distance() return the value in use.
+    size_t distance = 0;
 
     bool operator==(const HopfieldConfig&) const = default;
 };
@@ -93,10 +99,11 @@ class Hopfield
 public:
     /// Validate @p cfg, allocate, and set the starting weights.
     /// @throws std::invalid_argument if dim is not in [1, 31], distance is
-    ///         not in [1, max(1, dim / 2)], gain is not finite and > 0,
-    ///         sweep_budget is 0, eta is not finite and > 0,
-    ///         rest_tolerance is not finite and >= 0, init_scale is
-    ///         not finite and in [0, 1], or input_gain is not finite and >= 0.
+    ///         above max(1, dim / 2), gain is not finite and > 0,
+    ///         sweep_budget is not in [1, 20], eta is not finite and > 0,
+    ///         rest_tolerance is not finite and >= 0.001, init_scale is
+    ///         not finite and in [0, 1], or input_gain is neither -1 nor
+    ///         finite and >= 0.
     /// @throws std::bad_alloc if the N x degree weights do not fit in memory.
     explicit Hopfield(const HopfieldConfig& cfg);
 

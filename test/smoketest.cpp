@@ -46,7 +46,7 @@ static bool ThrowsLogic(F&& f)
 
 static HopfieldConfig Base(size_t dim = 6, size_t distance = 1)
 {
-    return {.dim = dim, .gain = 0.1f, .sweep_budget = 32, .rest_tolerance = 0.001f,
+    return {.dim = dim, .gain = 0.1f, .sweep_budget = 20, .rest_tolerance = 0.001f,
             .eta = 0.01f, .input_gain = 5.f, .seed = 3, .init_scale = 0.f, .distance = distance};
 }
 
@@ -107,16 +107,33 @@ int main()
         CHECK(bad([](auto& c) { c.gain = 0.f; }), "gain 0 should throw");
         CHECK(bad([&](auto& c) { c.gain = inf; }), "infinite gain should throw");
         CHECK(bad([](auto& c) { c.sweep_budget = 0; }), "sweep_budget 0 should throw");
+        CHECK(bad([](auto& c) { c.sweep_budget = 21; }), "sweep_budget above 20 should throw");
+        CHECK(!bad([](auto& c) { c.sweep_budget = 1; }), "sweep_budget 1 is allowed");
         CHECK(bad([](auto& c) { c.rest_tolerance = -1.f; }), "negative rest_tolerance should throw");
+        CHECK(bad([](auto& c) { c.rest_tolerance = 0.f; }), "rest_tolerance 0 should throw");
+        CHECK(bad([](auto& c) { c.rest_tolerance = 0.0005f; }), "rest_tolerance below 0.001 should throw");
+        CHECK(!bad([](auto& c) { c.rest_tolerance = 0.001f; }), "rest_tolerance 0.001 is allowed");
         CHECK(bad([&](auto& c) { c.rest_tolerance = nan; }), "NaN rest_tolerance should throw");
         CHECK(bad([](auto& c) { c.eta = 0.f; }), "eta 0 should throw");
         CHECK(bad([](auto& c) { c.input_gain = -0.5f; }), "negative input_gain should throw");
         CHECK(!bad([](auto& c) { c.input_gain = 0.f; }), "input_gain 0 is allowed");
+        CHECK(!bad([](auto& c) { c.input_gain = -1.f; }), "input_gain -1 means 0.6 / gain and is allowed");
         CHECK(bad([](auto& c) { c.init_scale = 1.5f; }), "init_scale above 1 should throw");
         CHECK(bad([](auto& c) { c.init_scale = -0.1f; }), "negative init_scale should throw");
-        CHECK(bad([](auto& c) { c.distance = 0; }), "distance 0 should throw");
         CHECK(bad([](auto& c) { c.distance = 4; }), "distance above dim/2 should throw");
         CHECK(!bad([](auto& c) { c.dim = 1; c.distance = 1; }), "dim 1 distance 1 should construct");
+
+        // The three fields with no default set, and nothing else.
+        for (size_t dim : {size_t{1}, size_t{6}, size_t{7}}) {
+            const Hopfield d(HopfieldConfig{.dim = dim, .gain = 0.1f, .eta = 0.01f});
+            const size_t half = std::max<size_t>(1, dim / 2);
+            CHECK(d.Distance() == half && d.Config().distance == half && d.Degree() == Choose(dim, half),
+                  "dim %zu: distance left unset should be max(1, dim / 2), got %zu", dim, d.Distance());
+            CHECK(d.Config().sweep_budget == 10 && d.Config().rest_tolerance == 0.01f,
+                  "dim %zu: the defaults should be a sweep budget of 10 and a rest tolerance of 0.01", dim);
+            CHECK(std::fabs(d.Config().input_gain - 6.f) < 1e-5f,
+                  "dim %zu: input_gain left unset should be 0.6 / gain, got %g", dim, (double)d.Config().input_gain);
+        }
 
         Hopfield h(Base(6, 2));
         CHECK(h.Dim() == 6 && h.N() == 64 && h.Distance() == 2 && h.Degree() == 15,
@@ -186,7 +203,7 @@ int main()
 
     // ---- latch and train contracts ----
     {
-        HopfieldConfig c = Base(6, 3); c.sweep_budget = 64;
+        HopfieldConfig c = Base(6, 3);
         Hopfield h(c);
         auto e = RandomPattern(64, rng);
         for (int i = 0; i < 20; ++i) h.Train(e);
@@ -195,8 +212,8 @@ int main()
         h.Latch(e);
         CHECK(h.Latched(), "Latched should be true after Latch");
         CHECK(h.Weights() == w_before, "Latch should not change weights");
-        CHECK(h.SweepCount() >= 1 && h.SweepCount() <= 64, "sweep count %zu", h.SweepCount());
-        CHECK(h.AtRest(), "a settle with a 64-sweep budget should come to rest here (count %zu)", h.SweepCount());
+        CHECK(h.SweepCount() >= 1 && h.SweepCount() <= 20, "sweep count %zu", h.SweepCount());
+        CHECK(h.AtRest(), "a settle with a 20-sweep budget should come to rest here (count %zu)", h.SweepCount());
         const std::vector<float> cube_before(h.Cube().begin(), h.Cube().end());
         h.Train(e);
         CHECK(std::vector<float>(h.Cube().begin(), h.Cube().end()) == cube_before, "Train should not change the cube");
@@ -275,7 +292,7 @@ int main()
         size_t uneven = 0;   // groups of 16 whose settles took different numbers of sweeps
         for (size_t dim : {size_t{3}, size_t{6}}) {
             for (size_t d = 1; d <= dim / 2; ++d) {
-                for (size_t budget : {size_t{2}, size_t{32}}) {
+                for (size_t budget : {size_t{2}, size_t{20}}) {
                     HopfieldConfig c = Base(dim, d);
                     c.sweep_budget = budget; c.init_scale = 0.3f; c.seed = 10 * dim + d;
                     Hopfield looped(c), batched(c);
@@ -357,7 +374,7 @@ int main()
     for (size_t dim = 1; dim <= 8; ++dim) {
         for (size_t d = 1; d <= std::max<size_t>(1, dim / 2); ++d) {
             HopfieldConfig c = Base(dim, d);
-            c.gain = 0.5f; c.input_gain = 1.5f; c.sweep_budget = 3; c.rest_tolerance = 0.f;
+            c.gain = 0.5f; c.input_gain = 1.5f; c.sweep_budget = 3;
             c.init_scale = 0.7f; c.seed = 100 * dim + d;
             Hopfield h(c);
             const auto e = RandomPattern(h.N(), rng);

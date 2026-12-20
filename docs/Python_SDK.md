@@ -107,9 +107,9 @@ python python/examples/shaper.py
 import numpy as np
 import hypercube_hopfield1984 as hh
 
-net = hh.Hopfield(dim=10, gain=0.03, sweep_budget=64, rest_tolerance=0.01,
-                  eta=0.003, input_gain=20.0, distance=5)
-N = net.N                                   # 1024
+net = hh.Hopfield(dim=10, gain=0.03, eta=0.003)
+N = net.N                                   # 1024; distance is dim // 2 = 5
+                                            # and input gain 0.6 / gain = 20
 
 rng = np.random.default_rng(0)
 patterns = rng.uniform(-1, 1, (50, N)).astype(np.float32)
@@ -192,10 +192,10 @@ exposure  (2^k floats, tiled onto the cube)
 
 ## API reference
 
-### Constructor `Hopfield(dim, *, gain, sweep_budget, eta, **kwargs)`
+### Constructor `Hopfield(dim, *, gain, eta, **kwargs)`
 
 All knobs are fixed at construction (the same contract as the C++
-`HopfieldConfig`). Four are required and keyword-only after `dim`.
+`HopfieldConfig`). Three are required; all but `dim` are keyword-only.
 
 ```python
 import hypercube_hopfield1984 as hh
@@ -203,13 +203,13 @@ import hypercube_hopfield1984 as hh
 net = hh.Hopfield(
     dim=10,               # required; 1-31; N = 2^dim
     gain=0.03,            # required; finite, > 0
-    sweep_budget=64,      # required; >= 1
     eta=0.003,            # required; finite, > 0
-    rest_tolerance=0.01,  # finite, >= 0; default 0 = bit-for-bit rest
-    input_gain=20.0,      # finite, >= 0; default 1; 0 = starting state only
+    sweep_budget=10,      # 1-20; default 10
+    rest_tolerance=0.01,  # finite, >= 0.001; default 0.01
+    input_gain=20.0,      # finite, >= 0; default 0.6 / gain; 0 = starting state only
     seed=0,               # starting-weight draw when init_scale > 0
     init_scale=0.0,       # [0, 1]; default 0 = every weight starts at 0
-    distance=5,           # [1, max(1, dim // 2)]; default 1
+    distance=5,           # [1, max(1, dim // 2)]; default max(1, dim // 2)
 )
 ```
 
@@ -217,13 +217,13 @@ net = hh.Hopfield(
 |-----------|------|---------|-------------|
 | `dim` | `int` | required | Hypercube dimension **[1, 31]**. N = 2^dim. |
 | `gain` | `float` | required | Scale on the local field inside tanh. Finite, > 0. Of order 1 / degree; the rule is 7.56 / degree. |
-| `sweep_budget` | `int` | required | Most sweeps one settle will run. ≥ 1. |
 | `eta` | `float` | required | Step one exposure adds to an edge weight. Finite, > 0. Keep eta · passes · √patterns well under 4. |
-| `rest_tolerance` | `float` | `0.0` | Largest move at any vertex for a sweep to count as rest. Finite, ≥ 0. 0.01 is the measured value; 0 means bit-for-bit equality. |
-| `input_gain` | `float` | `1.0` | Scale of the input current held on every vertex during a settle. Finite, ≥ 0. Of order degree / 10; the rule is degree / 12.6. |
+| `sweep_budget` | `int` | `10` | Most sweeps one settle will run, **[1, 20]**. A settle stops sooner, as soon as a sweep comes to rest. |
+| `rest_tolerance` | `float` | `0.01` | Largest move at any vertex for a sweep to count as rest. Finite, ≥ 0.001. 0.01 is the measured value. |
+| `input_gain` | `float` | 0.6 / gain | Scale of the input current held on every vertex during a settle. Finite, ≥ 0. Of order degree / 10; the rule is degree / 12.6. The default keeps gain · input gain at the 0.6 of the measured operating points. |
 | `seed` | `int` | `0` | Seeds the starting weights when `init_scale` > 0; unused otherwise. |
 | `init_scale` | `float` | `0.0` | Scale of the starting weights, **[0, 1]**. 0 is Hopfield's model. |
-| `distance` | `int` | `1` | Hamming distance between neighbors, **[1, max(1, dim // 2)]**. Degree C(dim, distance) is the capacity lever. |
+| `distance` | `int` | max(1, dim // 2) | Hamming distance between neighbors, **[1, max(1, dim // 2)]**. Degree C(dim, distance) is the capacity lever; the default is the most neighbors a dim allows and the largest weight matrix. |
 
 **Sizing note:** the weight matrix is `4 · N · degree` bytes. dim 10 at
 distance 5 is 1 MB; dim 12 at distance 6 is 15 MB. A configuration that
@@ -298,7 +298,9 @@ Typical mistakes:
 - A latch that returns the exposure unchanged: weights still near zero,
   or `gain * input_gain` near 1 so the current dominates
 - Every settle hitting the budget: `rest_tolerance` too tight for graded
-  creep; 0.01 is the measured value
+  creep; 0.01, the default, is the measured value
+- `sweep_budget` above 20, or `rest_tolerance` below 0.001: 0 is not a
+  tolerance
 
 ## Model persistence
 
@@ -362,17 +364,17 @@ The C++ core is compiled into the extension itself.
 | Hopfield | The Python class: train, latch, energy, weights, persistence. |
 | dim | Hypercube dimension, 1 through 31. N = 2ᵈⁱᵐ vertices. |
 | N | Vertex count, 2ᵈⁱᵐ. The length of a cube. |
-| distance | Hamming distance between neighbors, 1 through max(1, dim // 2). 1 is the hypercube itself. |
+| distance | Hamming distance between neighbors, 1 through max(1, dim // 2). 1 is the hypercube itself. Left unset it is max(1, dim // 2). |
 | degree | Neighbors per vertex, C(dim, distance). |
 | exposure, k | The caller's pattern: 2ᵏ finite floats, k from 0 through dim. A short one repeats onto every copy of the low-k cube. |
 | cube | The network's state, one float32 per vertex. The latch is the settled cube. |
 | gain | Scale on the local field inside tanh. |
-| input_gain | Scale of the input current held on every vertex during a settle. |
+| input_gain | Scale of the input current held on every vertex during a settle. Left unset it is 0.6 / gain. |
 | eta | The training step per exposure on an edge weight. |
 | pass | One round of training over every pattern in a set. |
 | sweep | One in-place rewrite of every even-popcount vertex in index order, then every odd-popcount vertex. |
 | settle | Sweeps repeated until one moves every vertex by at most rest_tolerance, or sweep_budget is spent. |
-| rest_tolerance | The largest move at one vertex, the absolute difference between the new and old state, that still counts as rest. Finite, 0 or more; default 0, every written float must equal the one it replaced. A sweep that moves every vertex by at most this ends the settle with `at_rest` True. |
-| sweep_budget | The most sweeps one settle will run, 1 or more. A cube still moving by more than `rest_tolerance` when the budget is spent stops there, with `at_rest` False and `sweep_count` equal to the budget. |
+| rest_tolerance | The largest move at one vertex, the absolute difference between the new and old state, that still counts as rest. Finite, 0.001 or more; default 0.01. A sweep that moves every vertex by at most this ends the settle with `at_rest` True. |
+| sweep_budget | The most sweeps one settle will run, 1 through 20; default 10. A cube still moving by more than `rest_tolerance` when the budget is spent stops there, with `at_rest` False and `sweep_count` equal to the budget. |
 | weights | N · degree float32, row-major: row v holds v's weights in mask order, each edge in both endpoints' rows. |
 | energy | Hopfield's energy of a cube under an input current. A settle is a descent on it. |

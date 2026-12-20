@@ -123,7 +123,7 @@ static double Cosine(std::span<const float> a, std::span<const float> b)
 int main()
 {
     HopfieldConfig cfg{
-        .dim = 6, .gain = 0.1f, .sweep_budget = 64, .rest_tolerance = 0.001f,
+        .dim = 6, .gain = 0.1f, .rest_tolerance = 0.001f,
         .eta = 0.01f, .input_gain = 5.f, .distance = 3,
     };
     Hopfield net(cfg);
@@ -228,30 +228,31 @@ doc-commented. This section is the host-oriented map.
 ### Configuration
 
 Everything is fixed at construction; the constructor validates and throws
-`std::invalid_argument` on violations. Four fields have no valid default
+`std::invalid_argument` on violations. Three fields have no valid default
 and must be set.
 
 ```cpp
 struct HopfieldConfig {
     size_t dim = 0;              // required; [1, 31]; N = 1 << dim
     float gain = 0.f;            // required; finite, > 0
-    size_t sweep_budget = 0;     // required; >= 1
-    float rest_tolerance = 0.f;  // finite, >= 0; 0 = bit-for-bit rest
+    size_t sweep_budget = 10;    // [1, 20]
+    float rest_tolerance = 0.01f; // finite, >= 0.001
     float eta = 0.f;             // required; finite, > 0
-    float input_gain = 1.f;      // finite, >= 0; 0 = starting state only
+    float input_gain = -1.f;     // finite, >= 0; 0 = starting state only;
+                                 // -1 = 0.6 / gain
     uint64_t seed = 0;           // starting-weight draw when init_scale > 0
     float init_scale = 0.f;      // [0, 1]; 0 = every weight starts at 0
-    size_t distance = 1;         // [1, max(1, dim / 2)]
+    size_t distance = 0;         // [1, max(1, dim / 2)]; 0 = max(1, dim / 2)
 };
 ```
 
 | Knob | Guidance |
 |------|----------|
-| `dim`, `distance` | Degree is the capacity lever: more neighbors per vertex, more edges per pattern. dim 10 at distance 5 (degree 252) is the measured operating point |
+| `dim`, `distance` | Degree is the capacity lever: more neighbors per vertex, more edges per pattern. dim 10 at distance 5 (degree 252) is the measured operating point. `distance` left at 0 becomes max(1, dim / 2), the most neighbors a dim allows and the largest weight matrix; `Distance()` and `Config()` return the value in use |
 | `gain` | Of order 1 / degree keeps a trained field in tanh's working range; the rule is 7.56 / degree |
-| `input_gain` | Of order degree / 10 balances the weight sum; the rule is degree / 12.6. gain · input gain near 0.6 |
+| `input_gain` | Of order degree / 10 balances the weight sum; the rule is degree / 12.6, which with the rule's gain puts gain · input gain at 0.6. Left at −1 it becomes 0.6 / gain, the same product for any gain; `Config()` returns the value in use |
 | `eta` | 0.003 at 50 passes over 50 patterns. Keep eta · passes · √patterns well under 4 so weights stay off the clamp |
-| `sweep_budget`, `rest_tolerance` | 64 and 0.01: a trained settle takes 2 to 3 sweeps; the budget is the stop for a cube still moving |
+| `sweep_budget`, `rest_tolerance` | The defaults, 10 and 0.01: a trained settle takes 2 to 3 sweeps; the budget is the stop for a cube still moving. 20 is the most a budget can be, and 0.001 the least a tolerance can be |
 | `init_scale`, `seed` | Leave at 0 for Hopfield's model. Above 0 gives a reproducible random start |
 
 The README's operating-point table and [hopfield.md](hopfield.md),
@@ -322,14 +323,15 @@ Typical mistakes:
 
 | Symptom / assumption | Fix |
 |----------------------|-----|
-| Construct throws on a required field | `dim`, `gain`, `sweep_budget`, and `eta` have no valid default; set all four |
-| Construct throws on distance | Valid range is [1, max(1, dim / 2)]; above the middle shell the degrees repeat |
+| Construct throws on a required field | `dim`, `gain`, and `eta` have no valid default; set all three |
+| Construct throws on distance | Valid range is [1, max(1, dim / 2)], or 0 for max(1, dim / 2); above the middle shell the degrees repeat |
+| Construct throws on `sweep_budget` or `rest_tolerance` | The budget is 1 through 20 and the tolerance is 0.001 or more; 0 is not a tolerance |
 | Throw on `Latch` or `Train` | Length must be a power of two in [1, N] and every value finite |
 | Throw on `Energy` | The state must lie in [−1, 1]; the input may be anything finite |
 | `Cube` throws | No `Latch` has run yet; check `Latched()` |
 | Latch returns the exposure unchanged | Weights are still near zero, or gain · input gain is near 1 so the current dominates; train more or lower `input_gain` |
 | Latch saturates at ±1 | gain · input gain is well above 1.5; lower one of them |
-| Every settle hits the budget | `rest_tolerance` is too tight for graded creep; 0.01 is the measured value |
+| Every settle hits the budget | `rest_tolerance` is too tight for graded creep; 0.01, the default, is the measured value |
 | `LoadWeights` rejected | Exact length N · degree, every value finite in [−1, 1], and the two rows of each edge equal; a blob from another dim or distance fails here |
 
 ## Model persistence
@@ -384,19 +386,19 @@ There are no third-party dependencies.
 | HopfieldConfig | The construction struct. Every field is fixed when the class is built. |
 | dim | Hypercube dimension, 1 through 31. N = 2ᵈⁱᵐ vertices. |
 | N | Vertex count, 2ᵈⁱᵐ. The length of a cube. |
-| distance | Hamming distance between neighbors, 1 through max(1, dim / 2). 1 is the hypercube itself. |
+| distance | Hamming distance between neighbors, 1 through max(1, dim / 2). 1 is the hypercube itself. Left unset it is max(1, dim / 2). |
 | degree | Neighbors per vertex, C(dim, distance). |
 | exposure, k | The caller's pattern: 2ᵏ finite floats, k from 0 through dim. A short one repeats onto every copy of the low-k cube. |
 | cube | The network's state, one float per vertex. The latch is the settled cube. |
 | eᵥ, sᵥ | The exposure value carried by vertex v; the state of v. |
 | hᵥ | Local field at v: Σ w · sᵤ over the neighbors, plus the input current input gain · eᵥ. |
 | gain | Scale on hᵥ inside tanh. |
-| input gain | Scale of the input current held on every vertex during a settle. |
+| input gain | Scale of the input current held on every vertex during a settle. Left unset it is 0.6 / gain. |
 | η (eta) | The training step per exposure on an edge weight. |
 | pass | One round of training over every pattern in a set. |
 | sweep | One in-place rewrite of every even-popcount vertex in index order, then every odd-popcount vertex. |
 | settle | Sweeps repeated until one moves every vertex by at most the rest tolerance, or the sweep budget is spent. |
-| rest tolerance | The largest move at one vertex, the absolute difference between the new and old state, that still counts as rest. Finite, 0 or more. Zero means every written float must equal the one it replaced. A sweep that moves every vertex by at most this ends the settle with AtRest true. |
-| sweep budget | The most sweeps one settle will run, 1 or more. A cube still moving by more than the rest tolerance when the budget is spent stops there, with AtRest false and SweepCount equal to the budget. |
+| rest tolerance | The largest move at one vertex, the absolute difference between the new and old state, that still counts as rest. Finite, 0.001 or more; 0.01 unless set. A sweep that moves every vertex by at most this ends the settle with AtRest true. |
+| sweep budget | The most sweeps one settle will run, 1 through 20; 10 unless set. A cube still moving by more than the rest tolerance when the budget is spent stops there, with AtRest false and SweepCount equal to the budget. |
 | weights | N · degree floats, row-major: row v holds v's weights in mask order, each edge in both endpoints' rows. |
 | E | Hopfield's energy of a cube under an input current. A settle is a descent on it. |

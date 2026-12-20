@@ -171,9 +171,9 @@ pattern repeats onto every copy of the low-k cube.
 import numpy as np
 import hypercube_hopfield1984 as hh
 
-net = hh.Hopfield(dim=10, gain=0.03, sweep_budget=64, rest_tolerance=0.01,
-                  eta=0.003, input_gain=20.0, distance=5)
-N = net.N                                   # 1024
+net = hh.Hopfield(dim=10, gain=0.03, eta=0.003)
+N = net.N                                   # 1024; distance is dim // 2 = 5
+                                            # and input gain 0.6 / gain = 20
 
 rng = np.random.default_rng(0)
 patterns = rng.uniform(-1, 1, (50, N)).astype(np.float32)
@@ -270,12 +270,12 @@ Apache 2.0.
 | Hopfield | The Python class: train, latch, energy, weights, persistence. |
 | dim | Hypercube dimension, 1 through 31. |
 | N | Vertex count, N = 2ᵈⁱᵐ. The length of a cube. |
-| distance | Hamming distance between neighbors, 1 through max(1, dim // 2). |
+| distance | Hamming distance between neighbors, 1 through max(1, dim // 2). Left unset it is max(1, dim // 2). |
 | degree | Neighbors per vertex, C(dim, distance). |
 | exposure | The caller's pattern: 2ᵏ finite floats, k ≤ dim. |
 | latch | The settled cube `latch` returns: the exposure pulled toward what the memory has stored. |
 | sweep | One in-place rewrite of every even-popcount vertex in index order, then every odd-popcount vertex. |
 | settle | Sweeps repeated until one moves every vertex by at most rest_tolerance, or sweep_budget is spent. |
-| rest_tolerance | The largest move at one vertex that still counts as rest. Finite, 0 or more; default 0, bit-for-bit equality. Reaching it ends the settle with `at_rest` True. |
-| sweep_budget | The most sweeps one settle will run, 1 or more. A cube still moving when the budget is spent stops there, with `at_rest` False. |
+| rest_tolerance | The largest move at one vertex that still counts as rest. Finite, 0.001 or more; default 0.01. Reaching it ends the settle with `at_rest` True. |
+| sweep_budget | The most sweeps one settle will run, 1 through 20; default 10. A cube still moving when the budget is spent stops there, with `at_rest` False. |
 | weights | N · degree float32: row v holds v's weights in mask order, each edge in both endpoints' rows. |

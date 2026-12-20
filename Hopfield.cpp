@@ -99,18 +99,22 @@ Hopfield::Hopfield(const HopfieldConfig& cfg)
         throw std::invalid_argument("Hopfield dim must be in [1, 31]");
     if (!FiniteBits(cfg_.gain) || !(cfg_.gain > 0.f))
         throw std::invalid_argument("Hopfield gain must be finite and > 0");
-    if (cfg_.sweep_budget < 1)
-        throw std::invalid_argument("Hopfield sweep_budget must be >= 1");
+    if (cfg_.sweep_budget < 1 || cfg_.sweep_budget > 20)
+        throw std::invalid_argument("Hopfield sweep_budget must be in [1, 20]");
     if (!FiniteBits(cfg_.eta) || !(cfg_.eta > 0.f))
         throw std::invalid_argument("Hopfield eta must be finite and > 0");
-    if (!FiniteBits(cfg_.rest_tolerance) || cfg_.rest_tolerance < 0.f)
-        throw std::invalid_argument("Hopfield rest_tolerance must be finite and >= 0");
-    if (cfg_.distance < 1 || cfg_.distance > std::max<size_t>(1, cfg_.dim / 2))
-        throw std::invalid_argument("Hopfield distance must be in [1, max(1, dim / 2)]");
+    if (!FiniteBits(cfg_.rest_tolerance) || cfg_.rest_tolerance < 0.001f)
+        throw std::invalid_argument("Hopfield rest_tolerance must be finite and >= 0.001");
+    if (cfg_.distance == 0)   // unset: the distance with the most neighbors
+        cfg_.distance = std::max<size_t>(1, cfg_.dim / 2);
+    if (cfg_.distance > std::max<size_t>(1, cfg_.dim / 2))
+        throw std::invalid_argument("Hopfield distance must be in [1, max(1, dim / 2)], or 0 for max(1, dim / 2)");
     if (!FiniteBits(cfg_.init_scale) || cfg_.init_scale < 0.f || cfg_.init_scale > 1.f)
         throw std::invalid_argument("Hopfield init_scale must be finite and in [0, 1]");
+    if (cfg_.input_gain == -1.f)   // unset: gain * input_gain = 0.6
+        cfg_.input_gain = 0.6f / cfg_.gain;
     if (!FiniteBits(cfg_.input_gain) || cfg_.input_gain < 0.f)
-        throw std::invalid_argument("Hopfield input_gain must be finite and >= 0");
+        throw std::invalid_argument("Hopfield input_gain must be finite and >= 0, or -1 for 0.6 / gain");
 
     n_ = size_t{1} << cfg_.dim;
 

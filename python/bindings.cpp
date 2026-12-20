@@ -74,11 +74,11 @@ PYBIND11_MODULE(_core, m)
             py::arg("gain"),
             py::arg("sweep_budget"),
             py::arg("eta"),
-            py::arg("rest_tolerance") = 0.f,
-            py::arg("input_gain")     = 1.f,
+            py::arg("rest_tolerance") = 0.01f,
+            py::arg("input_gain")     = -1.f,
             py::arg("seed")           = 0ULL,
             py::arg("init_scale")     = 0.f,
-            py::arg("distance")       = 1ULL)
+            py::arg("distance")       = 0ULL)
 
         .def("latch", [](Hopfield& self, FloatArray exposure) {
             const auto buf = exposure.request();

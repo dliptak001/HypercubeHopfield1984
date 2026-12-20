@@ -32,7 +32,7 @@ The integral is Hopfield's with the resistance folded into the gain; artanh is d
 
 Rewriting every vertex at once from a frozen copy of the cube is not a descent on E: each vertex's neighbors move under it, and at odd distance the two popcount classes simply trade answers, so a cube can swap with a second cube every step and never rest. The sweep instead rewrites one class at a time, in place. No two even-popcount vertices share an edge, so all of them can be rewritten together, in index order, each reading only odd states that are holding still; then the odd class is rewritten the same way from the even states just written. Each half is a descent, so the sweep is. At even distance two vertices of one class can share an edge, but the loop is unchanged: every rewrite is in place and reads the latest states, so each is a single-vertex descent taken in index order, and the only difference is that the order inside a class now matters. Either way the schedule is fixed and a settle is reproducible.
 
-Sweeps repeat until one moves every vertex by at most the rest tolerance, or the sweep budget runs out. Graded states creep — each sweep lowers E by a shrinking amount, and the last bits of a float can keep changing long after the cube has stopped moving in any way that matters — so the tolerance is the cut-off, with zero meaning every written float must equal the one it replaced, and the budget is the stop for a cube still moving by more than that. `SweepCount` reports how many sweeps ran and `AtRest` whether the tolerance or the budget stopped them; a count equal to the budget does not decide that by itself, since the cube can come to rest on the last sweep allowed.
+Sweeps repeat until one moves every vertex by at most the rest tolerance, or the sweep budget runs out. Graded states creep — each sweep lowers E by a shrinking amount, and the last bits of a float can keep changing long after the cube has stopped moving in any way that matters — so the tolerance is the cut-off, 0.01 unless set and never below 0.001, and the budget, 10 sweeps unless set and never more than 20, is the stop for a cube still moving by more than that. `SweepCount` reports how many sweeps ran and `AtRest` whether the tolerance or the budget stopped them; a count equal to the budget does not decide that by itself, since the cube can come to rest on the last sweep allowed.
 
 ## Training
 
@@ -80,7 +80,7 @@ The three rows are one rule: gain = 7.56 / degree, input gain = degree / 12.6. W
 | --- | --- |
 | dim | Cube dimension, 1 through 31. N = 2ᵈⁱᵐ vertices. |
 | v, u | Vertices: integer indices from 0 through N − 1. u is a neighbor of v. |
-| distance | Hamming distance between neighbors, 1 through max(1, dim/2). Default 1, the hypercube. |
+| distance | Hamming distance between neighbors, 1 through max(1, dim/2); 1 is the hypercube. Left unset it is max(1, dim/2), the most neighbors a dim allows. |
 | mask, j | A mask is an index with exactly `distance` bits set; neighbor j of v is v XOR mask j. Masks are kept in ascending order, j from 0 through degree − 1. |
 | degree | Neighbors per vertex, C(dim, distance). |
 | edge | A neighbor pair. N·degree/2 of them. |
@@ -92,7 +92,7 @@ The three rows are one rule: gain = 7.56 / degree, input gain = degree / 12.6. W
 | eᵥ, eᵤ | The exposure value carried by v, or u. |
 | sᵥ, sᵤ | The state of v, or u. |
 | Iᵥ | Input current at v: input gain · eᵥ, held fixed during a settle. |
-| input gain | Scale of the input current, ≥ 0. Zero makes the exposure a starting state only. Default 1. |
+| input gain | Scale of the input current, ≥ 0. Zero makes the exposure a starting state only. Left unset it is 0.6 / gain. |
 | w | The weight on an edge, in [−1, 1], read from both ends. |
 | hᵥ | Local field at v: Σ w · sᵤ over the neighbors, plus Iᵥ. |
 | gain | Positive scale on hᵥ inside tanh; Hopfield's sigmoid steepness and input resistance as one number. |
@@ -100,8 +100,8 @@ The three rows are one rule: gain = 7.56 / degree, input gain = degree / 12.6. W
 | E | Hopfield's energy for a cube with states in [−1, 1], under a given input current. |
 | sweep | One in-place rewrite of every even-popcount vertex in index order, then of every odd-popcount vertex. |
 | settle | Sweeps repeated until one moves every vertex by at most the rest tolerance, or the sweep budget is spent. |
-| rest tolerance | The largest move at one vertex that still counts as rest, ≥ 0. Zero means bit-for-bit equality. |
-| sweep budget | The most sweeps a settle will run, ≥ 1. |
+| rest tolerance | The largest move at one vertex that still counts as rest, ≥ 0.001; 0.01 unless set. |
+| sweep budget | The most sweeps a settle will run, 1 through 20; 10 unless set. |
 | `Latched`, `SweepCount`, `AtRest` | Whether a settle has run yet; how many sweeps the last one ran; and whether the tolerance rather than the budget stopped it. |
 | Latch mode, latch | `Latch` loads the exposure as starting state and input current and runs the settle. The latch is the settled cube it returns: length N, valid until the next `Latch`. Weights unchanged. |
 | Training mode | `Train` adds η · eᵥ · eᵤ to every edge, clamped to [−1, 1]. Cube unchanged. |
