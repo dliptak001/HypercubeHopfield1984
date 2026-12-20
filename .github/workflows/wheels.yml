@@ -87,6 +87,68 @@ jobs:
         timeout-minutes: 2
         run: ctest --test-dir build -C Release --output-on-failure --timeout 120
 
+  # Manual start only. Runs the benchmark's time mode for the 1.0.0 class
+  # (commit 7f889e1, the last one before the speed work) and for this
+  # commit, on one thread of each platform, and prints both. The machines
+  # are shared: compare the two within one job, not across jobs. Equal
+  # hashes mean the same bits.
+  speed_check:
+    name: Timing on ${{ matrix.os }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x86-64-v2
+          - os: ubuntu-24.04-arm
+            arch: none
+          - os: windows-latest
+            arch: none
+          - os: macos-15
+            arch: none
+          - os: macos-15-intel
+            arch: x86-64-v2
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: new
+
+      - uses: actions/checkout@v6
+        with:
+          ref: 7f889e1f8109635da8a13ab4f406453acddcf94c
+          path: base
+
+      - name: Build both
+        run: |
+          for d in base new; do
+            cmake -S $d -B $d/build -DCMAKE_BUILD_TYPE=Release -DHYPERCUBE_ARCH=${{ matrix.arch }}
+            cmake --build $d/build --config Release --parallel
+          done
+
+      - name: Smoke test
+        timeout-minutes: 2
+        run: ctest --test-dir new/build -C Release --output-on-failure --timeout 120
+
+      - name: Time
+        run: |
+          for dim in 10 11 12; do
+            for d in base new; do
+              exe=$d/build/hopfield_recall_benchmark
+              if [ -f $d/build/Release/hopfield_recall_benchmark.exe ]; then
+                exe=$d/build/Release/hopfield_recall_benchmark.exe
+              fi
+              echo "=== $d: time $dim ==="
+              $exe time $dim
+            done
+          done
+
   build_sdist:
     name: Source distribution
     runs-on: ubuntu-latest
