@@ -11,7 +11,8 @@
 //   tune   eta, gain, and input gain around the rule, at one distance
 //   scale  a wide grid of gain and input gain, at one distance
 //   time   seconds spent in Train, Energy, and Latch on one thread, and a
-//          hash of the weights and of every latch
+//          hash of the weights and of every latch; then the same training
+//          as one Train call and the same latches as many-exposure Latch calls
 // The rule is gain = 7.56 / degree, input gain = degree / 12.6, eta 0.003.
 // Every mode prints what it measured, what each column means, and a reading
 // of the result. Scores: stored is a stored pattern latched as itself;
@@ -66,6 +67,8 @@ constexpr double kCorrupt = 0.25;
 constexpr int kTrials = 3;
 constexpr int kNovel = 5;
 constexpr int kTimeRepeats = 3;
+// Exposures the time mode hands to one many-exposure Latch call.
+constexpr size_t kLatchBatch = 32;
 
 using Pat = std::vector<float>;
 using Clock = std::chrono::steady_clock;
@@ -91,6 +94,7 @@ struct LatchStats
     double seconds = 0;
     size_t latches = 0, sweeps = 0, at_rest = 0;
     uint64_t hash = kHashStart;
+    std::vector<float> exposures;   // every exposure latched, one after another
 };
 
 // net.Latch(e). With @p st, also times the call and adds its sweeps and its
@@ -99,6 +103,7 @@ static std::span<const float> Latch(Hopfield& net, std::span<const float> e, Lat
 {
     if (st == nullptr)
         return net.Latch(e);
+    st->exposures.insert(st->exposures.end(), e.begin(), e.end());
     const auto t0 = Clock::now();
     const std::span<const float> cube = net.Latch(e);
     st->seconds += Since(t0);
@@ -509,6 +514,42 @@ int main(int argc, char** argv)
             best_batch = std::min(best_batch, batch_s);
         }
 
+        // The same latches through the many-exposure Latch, kLatchBatch
+        // exposures to a call. Its cubes must equal the loop's.
+        double best_many = 1e300;
+        uint64_t many_hash = 0;
+        size_t many_sweeps = 0;
+        {
+            Hopfield net(cfg);
+            net.Train(all, P, static_cast<size_t>(kPasses));
+            const size_t n = net.N();
+            std::vector<float> cubes(kLatchBatch * n);
+            std::vector<size_t> swept(kLatchBatch);
+            std::printf("\nSeconds for the same %zu latches as many-exposure Latch calls, %zu exposures\n"
+                        "to a call.\n\n", stats.latches, kLatchBatch);
+            std::printf("  %3s %10s\n", "run", "Latch");
+            for (int rep = 0; rep < kTimeRepeats; ++rep) {
+                double many_s = 0;
+                uint64_t mh = kHashStart;
+                size_t ms = 0;
+                for (size_t i0 = 0; i0 < stats.latches; i0 += kLatchBatch) {
+                    const size_t nb = std::min(kLatchBatch, stats.latches - i0);
+                    const std::span<const float> ex(stats.exposures.data() + i0 * kE, nb * kE);
+                    const std::span<float> out(cubes.data(), nb * n);
+                    const auto t0 = Clock::now();
+                    net.Latch(ex, nb, out, std::span<size_t>(swept.data(), nb));
+                    many_s += Since(t0);
+                    mh = Hash(out, mh);
+                    for (size_t j = 0; j < nb; ++j) ms += swept[j];
+                }
+                if (rep > 0 && (mh != many_hash || ms != many_sweeps)) agreed = false;
+                many_hash = mh; many_sweeps = ms;
+                std::printf("  %3d %10.3f\n", rep + 1, many_s);
+                std::fflush(stdout);
+                best_many = std::min(best_many, many_s);
+            }
+        }
+
         const double steps = static_cast<double>(trains) * edges;
         std::printf("\nThe fastest of the %d runs, and what it comes to for each unit of work.\n\n", kTimeRepeats);
         std::printf("  %-22s %9s %12s   %s\n", "", "seconds", "each call", "each unit of work");
@@ -526,6 +567,10 @@ int main(int argc, char** argv)
                     1e3 * best_latch / static_cast<double>(stats.latches),
                     1e9 * best_latch / (static_cast<double>(stats.sweeps) * 2.0 * edges),
                     1e3 * best_latch / static_cast<double>(stats.sweeps));
+        std::printf("  %-22s %9.3f %12s   %.3f ns for each tap; %.4f ms for each sweep\n",
+                    Fmt("Latch, %zu to a call", kLatchBatch).c_str(), best_many, "",
+                    1e9 * best_many / (static_cast<double>(many_sweeps) * 2.0 * edges),
+                    1e3 * best_many / static_cast<double>(many_sweeps));
         std::printf("\n  An edge is one tied pair of vertices; this cube has %.0f. A tap is one\n"
                     "  neighbor read in a sweep, two for each edge. The %zu latches took %zu\n"
                     "  sweeps, and %zu of them came to rest within the sweep budget.\n",
@@ -537,6 +582,9 @@ int main(int argc, char** argv)
         std::printf("  weights after the one call      %016llx   %s\n", static_cast<unsigned long long>(batch_hash),
                     batch_hash == weight_hash ? "the same" : "DIFFERENT");
         std::printf("  every latch                     %016llx\n", static_cast<unsigned long long>(stats.hash));
+        std::printf("  every latch, %2zu to a call       %016llx   %s\n", kLatchBatch,
+                    static_cast<unsigned long long>(many_hash),
+                    many_hash == stats.hash && many_sweeps == stats.sweeps ? "the same" : "DIFFERENT");
         std::printf("  energy of the patterns, summed  %.6f\n", energy_sum);
         std::printf("  the %d runs agreed               %s\n", kTimeRepeats, agreed ? "yes" : "NO");
 

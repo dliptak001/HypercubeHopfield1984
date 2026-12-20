@@ -71,8 +71,8 @@ struct HopfieldConfig
 /// Buffers. All storage is allocated once in the constructor and never
 /// reallocated: 4 * N * degree bytes of weights plus four arrays of N floats
 /// (the cube, the input, and Train's two working copies of the exposure).
-/// The one exception is the many-exposure Train, which allocates working
-/// memory for the length of the call.
+/// The exceptions are the many-exposure Train and the many-exposure Latch,
+/// which allocate working memory for the length of the call.
 /// The class never keeps a pointer into a caller's buffer; every argument
 /// span is consumed within the call, so a temporary is safe. Spans returned
 /// by Latch and Cube, and the reference from Weights, point into this object:
@@ -107,6 +107,32 @@ public:
     /// @throws std::invalid_argument if the length is not a power of two in
     ///         [1, N], or a value is not finite.
     std::span<const float> Latch(std::span<const float> exposure);
+
+    /// Latch @p count exposures, in one call. Every cube, sweep count, and
+    /// rest flag comes out bit for bit the same as from the loop
+    ///     for each exposure, in order: Latch(exposure)
+    /// and afterwards Cube(), SweepCount(), and AtRest() are the last
+    /// exposure's, as after that loop. A dozen or more exposures settle
+    /// sixteen at a time, side by side; fewer are latched one by one.
+    /// @p exposures holds the exposures one after another, all of one length
+    /// 2^k, k <= dim. @p cubes receives the settled cubes one after another,
+    /// count * N floats. @p sweeps and @p at_rest, when not empty, have
+    /// length count and receive each settle's SweepCount() and AtRest(),
+    /// the latter as 1 or 0. Weights unchanged. With a dozen or more
+    /// exposures, working memory of 32 * N floats is allocated for the call.
+    /// @p cubes may not overlap @p exposures, and with more than one
+    /// exposure @p exposures may not be a view of this object's cube.
+    /// @throws std::invalid_argument if count is 0, the length of
+    ///         @p exposures is not count times a power of two in [1, N], a
+    ///         value is not finite, @p cubes is not count * N long, a
+    ///         non-empty @p sweeps or @p at_rest is not count long, or the
+    ///         spans overlap as ruled out above. Nothing is latched or
+    ///         written after a throw.
+    /// @throws std::bad_alloc if the working memory does not fit; nothing
+    ///         is latched or written.
+    void Latch(std::span<const float> exposures, size_t count,
+               std::span<float> cubes, std::span<size_t> sweeps = {},
+               std::span<uint8_t> at_rest = {});
 
     /// Add eta * e_v * e_u to each edge and clamp to [-1, 1]. No sweep; the
     /// cube is unchanged. A view of the cube is a valid exposure; a view of

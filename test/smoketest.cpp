@@ -266,6 +266,91 @@ int main()
         CHECK(h.Weights() == w0, "d %zu rejected calls should leave the weights unchanged", d);
     }
 
+    // ---- many exposures in one Latch call: the same bits as the loop ----
+    // Counts on both sides of the dozen that settle side by side and of the
+    // sixteen in a group. A budget of 2 leaves settles unfinished.
+    {
+        std::mt19937_64 lrng(23);   // its own, so the checks below see the patterns they always did
+        size_t rested = 0, unrested = 0;
+        size_t uneven = 0;   // groups of 16 whose settles took different numbers of sweeps
+        for (size_t dim : {size_t{3}, size_t{6}}) {
+            for (size_t d = 1; d <= dim / 2; ++d) {
+                for (size_t budget : {size_t{2}, size_t{32}}) {
+                    HopfieldConfig c = Base(dim, d);
+                    c.sweep_budget = budget; c.init_scale = 0.3f; c.seed = 10 * dim + d;
+                    Hopfield looped(c), batched(c);
+                    const size_t n = looped.N();
+                    for (int i = 0; i < 3; ++i) {
+                        const auto e = RandomPattern(n, lrng);
+                        looped.Train(e); batched.Train(e);
+                    }
+                    for (size_t len : {n, size_t{4}}) {
+                        size_t bad = 0;   // the first count that differed
+                        for (size_t count : {size_t{1}, size_t{11}, size_t{12}, size_t{16}, size_t{17}, size_t{29}, size_t{33}}) {
+                            const auto all = RandomPattern(count * len, lrng);
+                            std::vector<float> want(count * n), got(count * n);
+                            std::vector<size_t> want_sweeps(count), got_sweeps(count);
+                            std::vector<uint8_t> want_rest(count), got_rest(count);
+                            for (size_t p = 0; p < count; ++p) {
+                                const auto cube = looped.Latch(std::span<const float>(all).subspan(p * len, len));
+                                std::copy(cube.begin(), cube.end(), want.begin() + static_cast<std::ptrdiff_t>(p * n));
+                                want_sweeps[p] = looped.SweepCount();
+                                want_rest[p] = looped.AtRest() ? 1 : 0;
+                                ++(looped.AtRest() ? rested : unrested);
+                            }
+                            batched.Latch(all, count, got, got_sweeps, got_rest);
+                            if (count >= 16 && *std::min_element(want_sweeps.begin(), want_sweeps.begin() + 16)
+                                             != *std::max_element(want_sweeps.begin(), want_sweeps.begin() + 16))
+                                ++uneven;
+                            const bool same = got == want && got_sweeps == want_sweeps && got_rest == want_rest
+                                && std::equal(batched.Cube().begin(), batched.Cube().end(), looped.Cube().begin())
+                                && batched.SweepCount() == looped.SweepCount()
+                                && batched.AtRest() == looped.AtRest();
+                            if (!same && bad == 0) bad = count;
+                        }
+                        char note[40] = "";
+                        if (bad != 0) std::snprintf(note, sizeof note, "; differed at count %zu", bad);
+                        CHECK(bad == 0, "dim %zu d %zu budget %zu length %zu: one Latch call should give the loop's "
+                              "cubes, sweeps, and rest flags exactly%s", dim, d, budget, len, note);
+                    }
+                }
+            }
+        }
+        CHECK(rested > 0 && unrested > 0,
+              "the test should cover settles that rest (%zu) and settles that run out of budget (%zu)", rested, unrested);
+        CHECK(uneven > 0, "the test should cover groups whose settles stop at different sweeps (%zu groups)", uneven);
+
+        Hopfield h(Base(6, 2));
+        const size_t n = h.N();
+        std::vector<float> ok(3 * n, 0.25f), out(3 * n, 9.f);
+        std::vector<size_t> sw(3);
+        std::vector<uint8_t> rest(3);
+        CHECK(Throws([&] { h.Latch(ok, 0, out); }), "many-exposure Latch: count 0 should throw");
+        CHECK(Throws([&] { h.Latch(ok, 5, out); }), "many-exposure Latch: length not a multiple of count should throw");
+        CHECK(Throws([&] { h.Latch(ok, 1, std::span<float>(out).first(n)); }),
+              "many-exposure Latch: exposure longer than N should throw");
+        std::vector<float> nf = ok; nf[2 * n + 5] = nan;
+        CHECK(Throws([&] { h.Latch(nf, 3, out); }), "many-exposure Latch: non-finite value should throw");
+        CHECK(Throws([&] { h.Latch(ok, 3, std::span<float>(out).first(2 * n)); }),
+              "many-exposure Latch: short cubes should throw");
+        CHECK(Throws([&] { h.Latch(ok, 3, out, std::span<size_t>(sw).first(2)); }),
+              "many-exposure Latch: sweeps of the wrong length should throw");
+        CHECK(Throws([&] { h.Latch(ok, 3, out, sw, std::span<uint8_t>(rest).first(2)); }),
+              "many-exposure Latch: at_rest of the wrong length should throw");
+        CHECK(Throws([&] { h.Latch(ok, 3, ok); }), "many-exposure Latch: cubes over the exposures should throw");
+        bool untouched = true;
+        for (float x : out) if (x != 9.f) untouched = false;
+        CHECK(untouched && !h.Latched(), "many-exposure Latch: rejected calls should write nothing and not latch");
+
+        CHECK(!Throws([&] { h.Latch(ok, 3, out); }), "many-exposure Latch: sweeps and at_rest may be left out");
+        CHECK(h.Latched(), "many-exposure Latch should latch");
+        std::vector<float> two(2 * n);
+        CHECK(Throws([&] { h.Latch(h.Cube(), 2, two); }),
+              "many-exposure Latch: a view of the cube as two exposures should throw");
+        CHECK(!Throws([&] { h.Latch(h.Cube(), 1, std::span<float>(two).first(n)); }),
+              "many-exposure Latch: a view of the cube as one exposure is allowed");
+    }
+
     // ---- the sweep against the plain reference, every distance of dim 1..8 ----
     // Covers the side-by-side path, the one-vertex path (dim below 3 and
     // distance 2), and odd and even distances.

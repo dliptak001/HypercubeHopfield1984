@@ -8,6 +8,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -54,6 +55,22 @@ constexpr size_t kTrainBlock = 64;
 /// Vertices the sweep sums side by side: the same-parity half of an aligned
 /// block of twice this many indices.
 constexpr size_t kSweepGroup = 4;
+
+/// Exposures the many-exposure Latch settles side by side. Of 4, 8, 16, 32,
+/// and 64, this was the fastest in a timing of 205 latches at dim 10 to 12.
+constexpr size_t kLatchLanes = 16;
+
+/// The fewest exposures worth settling side by side. A group costs about the
+/// same whether it is full or not, so a small one is latched one by one.
+constexpr size_t kLatchLanesMin = 12;
+
+/// True when the two runs of floats share any element.
+bool Overlap(std::span<const float> a, std::span<const float> b)
+{
+    const std::less<const float*> before;
+    return !a.empty() && !b.empty()
+        && before(a.data(), b.data() + b.size()) && before(b.data(), a.data() + a.size());
+}
 
 // Under -ffast-math GCC may regroup a sum and fuse a multiply into an add.
 // The sweep keeps each vertex's sum in mask order, one multiply and one add
@@ -274,19 +291,26 @@ double Hopfield::Energy(std::span<const float> state, std::span<const float> inp
     const size_t smask = state.size() - 1;
     const size_t imask = input.size() - 1;
     const double beta = static_cast<double>(cfg_.input_gain);
+    const uint32_t* const masks = masks_.data();
     double e = 0.0;
     for (size_t v = 0; v < n_; ++v)
     {
         const float* row = weight_.data() + v * degree;
+        const uint32_t vv = static_cast<uint32_t>(v);
         const double sv = static_cast<double>(state[v & smask]);
-        for (size_t k = 0; k < degree; ++k)
+        // Each edge once, at its owner: the masks whose highest bit is
+        // clear in v, a run of indices for each such bit.
+        for (size_t t = 0; t < cfg_.dim; ++t)
         {
-            if ((static_cast<uint32_t>(v) & top_[k]) != 0)
+            if (((vv >> t) & 1u) != 0u)
                 continue;
-            const size_t u = v ^ masks_[k];
-            const double w = static_cast<double>(row[k]);
-            const double su = static_cast<double>(state[u & smask]);
-            e -= w * sv * su;
+            const size_t end = top_begin_[t + 1];
+            for (size_t k = top_begin_[t]; k < end; ++k)
+            {
+                const double w = static_cast<double>(row[k]);
+                const double su = static_cast<double>(state[(vv ^ masks[k]) & smask]);
+                e -= w * sv * su;
+            }
         }
         e -= beta * static_cast<double>(input[v & imask]) * sv;
         e += VertexTerm(state[v & smask], cfg_.gain);
@@ -319,6 +343,175 @@ std::span<const float> Hopfield::Latch(std::span<const float> exposure)
 
     latched_ = true;
     return state_;
+}
+
+HOPFIELD_SUM_IN_ORDER
+void Hopfield::Latch(std::span<const float> exposures, size_t count,
+                     std::span<float> cubes, std::span<size_t> sweeps,
+                     std::span<uint8_t> at_rest)
+{
+    constexpr size_t K = kLatchLanes;
+    if (count == 0)
+        throw std::invalid_argument("Hopfield::Latch count must be >= 1");
+    if (exposures.size() % count != 0)
+        throw std::invalid_argument(
+            "Hopfield::Latch length must be count times the exposure length");
+    const size_t len = exposures.size() / count;
+    // Each exposure passes the one-exposure rules. A length of 0 fails at
+    // the first one.
+    for (size_t p = 0; p < count; ++p)
+        CheckExposure(exposures.subspan(p * len, len));
+    if (cubes.size() / count != n_ || cubes.size() % count != 0)
+        throw std::invalid_argument("Hopfield::Latch cubes length must be count * N");
+    if ((!sweeps.empty() && sweeps.size() != count)
+        || (!at_rest.empty() && at_rest.size() != count))
+        throw std::invalid_argument(
+            "Hopfield::Latch sweeps and at_rest must be empty or count long");
+    if (Overlap(cubes, exposures))
+        throw std::invalid_argument("Hopfield::Latch cubes must not overlap the exposures");
+    if (count > 1 && Overlap(state_, exposures))
+        throw std::invalid_argument(
+            "Hopfield::Latch exposures must not view the cube when count is above 1");
+
+    // Lane j of vertex v is at [v * K + j], so a tap reads K neighboring
+    // floats and one weight.
+    std::vector<float> lane_state, lane_input;
+    if (count >= kLatchLanesMin)
+    {
+        lane_state.resize(n_ * K);
+        lane_input.resize(n_ * K);
+    }
+
+    const size_t emask = len - 1;
+    const size_t degree = masks_.size();
+    const float gain = cfg_.gain;
+    const float beta = cfg_.input_gain;
+    const float tol = cfg_.rest_tolerance;
+    const float* const weight = weight_.data();
+    const uint32_t* const masks = masks_.data();
+    float* const S = lane_state.data();
+    float* const I = lane_input.data();
+
+    for (size_t c0 = 0; c0 < count; c0 += K)
+    {
+        const size_t nk = std::min(K, count - c0);
+        if (nk < kLatchLanesMin)
+        {
+            // Too few to gain from settling side by side.
+            for (size_t j = 0; j < nk; ++j)
+            {
+                const std::span<const float> cube = Latch(exposures.subspan((c0 + j) * len, len));
+                std::copy(cube.begin(), cube.end(), cubes.begin() + static_cast<std::ptrdiff_t>((c0 + j) * n_));
+                if (!sweeps.empty())
+                    sweeps[c0 + j] = sweep_count_;
+                if (!at_rest.empty())
+                    at_rest[c0 + j] = at_rest_ ? 1 : 0;
+            }
+            continue;
+        }
+
+        // Lanes past nk hold zeros and are never written.
+        for (size_t v = 0; v < n_; ++v)
+        {
+            for (size_t j = 0; j < K; ++j)
+            {
+                const float x = j < nk ? exposures[(c0 + j) * len + (v & emask)] : 0.f;
+                I[v * K + j] = x;
+                S[v * K + j] = x;
+            }
+        }
+        bool active[K];
+        bool rested[K];
+        size_t swept[K];
+        for (size_t j = 0; j < K; ++j)
+        {
+            active[j] = j < nk;
+            rested[j] = false;
+            swept[j] = 0;
+        }
+        size_t live = nk;
+
+        // Each lane adds its taps in mask order and is written in place,
+        // vertex by vertex, even popcount then odd, as Sweep does. A lane
+        // that has come to rest is no longer written, so it keeps the cube
+        // its own Latch would have returned.
+        for (size_t sweep = 0; sweep < cfg_.sweep_budget && live > 0; ++sweep)
+        {
+            bool same[K];
+            for (size_t j = 0; j < K; ++j)
+                same[j] = true;
+            for (unsigned half = 0; half < 2; ++half)
+            {
+                for (size_t v = 0; v < n_; ++v)
+                {
+                    const uint32_t vv = static_cast<uint32_t>(v);
+                    if ((std::popcount(vv) & 1u) != half)
+                        continue;
+                    const float* const row = weight + v * degree;
+                    const float* const iv = I + v * K;
+                    float h[K];
+                    for (size_t j = 0; j < K; ++j)
+                        h[j] = beta * iv[j];
+                    for (size_t k = 0; k < degree; ++k)
+                    {
+                        const float w = row[k];
+                        const float* const su = S + static_cast<size_t>(vv ^ masks[k]) * K;
+                        for (size_t j = 0; j < K; ++j)
+                            h[j] += su[j] * w;
+                    }
+                    float* const sv = S + v * K;
+                    for (size_t j = 0; j < K; ++j)
+                    {
+                        if (!active[j])
+                            continue;
+                        const float next = std::tanh(gain * h[j]);
+                        const float move = next - sv[j];
+                        if (move > tol || -move > tol)
+                            same[j] = false;
+                        sv[j] = next;
+                    }
+                }
+            }
+            for (size_t j = 0; j < K; ++j)
+            {
+                if (!active[j])
+                    continue;
+                ++swept[j];
+                if (same[j])
+                {
+                    active[j] = false;
+                    rested[j] = true;
+                    --live;
+                }
+            }
+        }
+
+        for (size_t j = 0; j < nk; ++j)
+        {
+            float* const out = cubes.data() + (c0 + j) * n_;
+            for (size_t v = 0; v < n_; ++v)
+                out[v] = S[v * K + j];
+            if (!sweeps.empty())
+                sweeps[c0 + j] = swept[j];
+            if (!at_rest.empty())
+                at_rest[c0 + j] = rested[j] ? 1 : 0;
+        }
+
+        // Leave this object as the loop would: holding the last exposure's
+        // settle. Only the last group can be the one that ends the call.
+        if (c0 + nk == count)
+        {
+            const size_t j = nk - 1;
+            for (size_t v = 0; v < n_; ++v)
+            {
+                input_[v] = I[v * K + j];
+                state_[v] = S[v * K + j];
+            }
+            sweep_count_ = swept[j];
+            at_rest_ = rested[j];
+            latched_ = true;
+        }
+    }
 }
 
 void Hopfield::Train(std::span<const float> exposure)
