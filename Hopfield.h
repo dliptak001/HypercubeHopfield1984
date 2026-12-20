@@ -187,7 +187,6 @@ public:
 
 private:
     void CheckExposure(std::span<const float> exposure) const;
-    [[nodiscard]] float Field(size_t vertex) const;
     /// @return true when every rewrite moved its vertex by at most the rest tolerance.
     [[nodiscard]] bool Sweep();
 

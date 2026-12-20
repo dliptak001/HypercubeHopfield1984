@@ -51,6 +51,20 @@ float Clamp11(float w)
 /// Of 32, 64, 128, and 256, this was the fastest in the benchmark's time mode.
 constexpr size_t kTrainBlock = 64;
 
+/// Vertices the sweep sums side by side: the same-parity half of an aligned
+/// block of twice this many indices.
+constexpr size_t kSweepGroup = 4;
+
+// Under -ffast-math GCC may regroup a sum and fuse a multiply into an add.
+// The sweep keeps each vertex's sum in mask order, one multiply and one add
+// per tap, so a latch does not depend on how the compiler chose to group it.
+#if defined(__GNUC__) && !defined(__clang__)
+#define HOPFIELD_SUM_IN_ORDER \
+    __attribute__((optimize("no-associative-math", "fp-contract=off")))
+#else
+#define HOPFIELD_SUM_IN_ORDER
+#endif
+
 } // namespace
 
 Hopfield::Hopfield(const HopfieldConfig& cfg)
@@ -153,33 +167,96 @@ void Hopfield::CheckExposure(std::span<const float> exposure) const
     }
 }
 
-float Hopfield::Field(size_t vertex) const
-{
-    const size_t degree = masks_.size();
-    const float* row = weight_.data() + vertex * degree;
-    float h = cfg_.input_gain * input_[vertex];
-    for (size_t k = 0; k < degree; ++k)
-        h += state_[vertex ^ masks_[k]] * row[k];
-    return h;
-}
-
+HOPFIELD_SUM_IN_ORDER
 bool Hopfield::Sweep()
 {
+    constexpr size_t G = kSweepGroup;
+    constexpr size_t B = 2 * G;
+    const size_t degree = masks_.size();
+    const float gain = cfg_.gain;
+    const float beta = cfg_.input_gain;
+    const float tol = cfg_.rest_tolerance;
+    float* const state = state_.data();
+    const float* const input = input_.data();
+    const float* const weight = weight_.data();
+    const uint32_t* const masks = masks_.data();
     bool same = true;
-    auto rewrite = [&](bool even) {
-        for (size_t v = 0; v < n_; ++v)
+
+    // Two same-parity vertices of one aligned block of B indices differ in an
+    // even number of bits, at most log2(B). When that cannot equal the
+    // distance, no vertex of such a group is a neighbor of another, so the
+    // group's fields can be summed side by side. Each vertex still adds its
+    // own taps in mask order, and the group is written before the next one
+    // starts, so the result is the one-vertex-at-a-time sweep's, bit for bit.
+    const bool grouped = n_ >= B &&
+        ((cfg_.distance & 1u) != 0 ||
+         cfg_.distance > static_cast<size_t>(std::bit_width(B) - 1));
+
+    uint32_t lows[2][G];   // [0]: the even-popcount values below B, [1]: the odd
+    {
+        size_t count[2] = {0, 0};
+        for (uint32_t l = 0; l < B; ++l)
         {
-            const bool even_popcount = (std::popcount(static_cast<uint32_t>(v)) & 1u) == 0u;
-            if (even_popcount != even)
-                continue;
-            const float next = std::tanh(cfg_.gain * Field(v));
-            if (std::fabs(next - state_[v]) > cfg_.rest_tolerance)
-                same = false;
-            state_[v] = next;
+            const unsigned p = std::popcount(l) & 1u;
+            lows[p][count[p]++] = l;
         }
-    };
-    rewrite(true);
-    rewrite(false);
+    }
+
+    for (unsigned half = 0; half < 2; ++half)   // 0: even popcount, 1: odd
+    {
+        if (!grouped)
+        {
+            for (size_t v = 0; v < n_; ++v)
+            {
+                const uint32_t vv = static_cast<uint32_t>(v);
+                if ((std::popcount(vv) & 1u) != half)
+                    continue;
+                const float* const row = weight + v * degree;
+                float h = beta * input[v];
+                for (size_t k = 0; k < degree; ++k)
+                    h += state[vv ^ masks[k]] * row[k];
+                const float next = std::tanh(gain * h);
+                const float move = next - state[v];
+                if (move > tol || -move > tol)
+                    same = false;
+                state[v] = next;
+            }
+            continue;
+        }
+
+        for (size_t base = 0; base < n_; base += B)
+        {
+            const uint32_t b = static_cast<uint32_t>(base);
+            // The block's vertices of this half: base | low, low of the
+            // parity that makes the whole index's popcount match.
+            const uint32_t* const low = lows[(std::popcount(b) & 1u) ^ half];
+            uint32_t l[G];
+            const float* row[G];
+            float h[G];
+            for (size_t i = 0; i < G; ++i)
+            {
+                l[i] = low[i];
+                const size_t v = base | l[i];
+                row[i] = weight + v * degree;
+                h[i] = beta * input[v];
+            }
+            for (size_t k = 0; k < degree; ++k)
+            {
+                const uint32_t u = b ^ masks[k];   // (base | low) ^ mask is u ^ low
+                for (size_t i = 0; i < G; ++i)
+                    h[i] += state[u ^ l[i]] * row[i][k];
+            }
+            for (size_t i = 0; i < G; ++i)
+            {
+                const size_t v = base | l[i];
+                const float next = std::tanh(gain * h[i]);
+                const float move = next - state[v];
+                if (move > tol || -move > tol)
+                    same = false;
+                state[v] = next;
+            }
+        }
+    }
     return same;
 }
 

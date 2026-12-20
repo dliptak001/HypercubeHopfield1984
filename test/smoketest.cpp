@@ -9,6 +9,8 @@
 #include "Hopfield.h"
 #include "Rng.h"
 
+#include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -53,6 +55,33 @@ static size_t Choose(size_t n, size_t k)
     size_t r = 1;
     for (size_t i = 1; i <= k; ++i) r = r * (n - k + i) / i;
     return r;
+}
+
+// The settle written the plain way from the public surface: one vertex at a
+// time, even popcount then odd, each field summed in double. @p sweeps is the
+// number of sweeps to run.
+static std::vector<float> ReferenceLatch(const Hopfield& h, std::span<const float> e, size_t sweeps)
+{
+    const HopfieldConfig c = h.Config();
+    const size_t n = h.N(), degree = h.Degree();
+    std::vector<uint32_t> masks;   // every index with `distance` bits set, ascending
+    for (uint32_t m = 0; m < n; ++m)
+        if (static_cast<size_t>(std::popcount(m)) == c.distance) masks.push_back(m);
+    const std::vector<float>& w = h.Weights();
+    std::vector<float> s(e.begin(), e.end());
+    const std::vector<float> input = s;
+    for (size_t sweep = 0; sweep < sweeps; ++sweep) {
+        for (unsigned half = 0; half < 2; ++half) {
+            for (uint32_t v = 0; v < n; ++v) {
+                if ((std::popcount(v) & 1u) != half) continue;
+                double field = static_cast<double>(c.input_gain) * input[v];
+                for (size_t k = 0; k < degree; ++k)
+                    field += static_cast<double>(s[v ^ masks[k]]) * w[v * degree + k];
+                s[v] = static_cast<float>(std::tanh(static_cast<double>(c.gain) * field));
+            }
+        }
+    }
+    return s;
 }
 
 static std::vector<float> RandomPattern(size_t n, std::mt19937_64& rng)
@@ -235,6 +264,26 @@ int main()
         std::vector<float> nf = ok; nf[2 * 64 + 5] = nan;
         CHECK(Throws([&] { h.Train(nf, 3, 1); }), "d %zu non-finite value in the last exposure should throw", d);
         CHECK(h.Weights() == w0, "d %zu rejected calls should leave the weights unchanged", d);
+    }
+
+    // ---- the sweep against the plain reference, every distance of dim 1..8 ----
+    // Covers the side-by-side path, the one-vertex path (dim below 3 and
+    // distance 2), and odd and even distances.
+    for (size_t dim = 1; dim <= 8; ++dim) {
+        for (size_t d = 1; d <= std::max<size_t>(1, dim / 2); ++d) {
+            HopfieldConfig c = Base(dim, d);
+            c.gain = 0.5f; c.input_gain = 1.5f; c.sweep_budget = 3; c.rest_tolerance = 0.f;
+            c.init_scale = 0.7f; c.seed = 100 * dim + d;
+            Hopfield h(c);
+            const auto e = RandomPattern(h.N(), rng);
+            const auto got = h.Latch(e);
+            const auto want = ReferenceLatch(h, e, h.SweepCount());
+            double worst = 0.0;
+            for (size_t v = 0; v < h.N(); ++v)
+                worst = std::max(worst, std::fabs(static_cast<double>(got[v]) - want[v]));
+            CHECK(worst < 1e-4, "dim %zu d %zu: latch should match the plain sweep (worst %.2e)",
+                  dim, d, worst);
+        }
     }
 
     // ---- determinism and value semantics ----
