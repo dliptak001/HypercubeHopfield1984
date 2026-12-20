@@ -139,10 +139,16 @@ net.energy(net.cube, exposure)      (where the settle ended; optional)
 be interleaved in any order. Every array the package returns is a copy, so
 `latch` results can be kept.
 
+When the patterns are all in hand, the two training loops are one call:
+`net.train_batch(patterns, passes=50)`, with `patterns` of shape
+(count, 2^k). It gives bit for bit the weights the loops give and is many
+times faster, because each weight is read and written in memory once
+instead of once per pattern per pass.
+
 ### Separate instances on threads
 
 One instance is not thread-safe, but the extension releases the GIL during
-`latch`, `train`, `energy`, and a weights load, so separate instances on
+`latch`, `train`, `train_batch`, `energy`, and a weights load, so separate instances on
 separate `threading.Thread` workers get real parallelism. The C++
 benchmark runs one instance per grid cell on a worker pool; the same
 pattern works here with one `Hopfield` per thread.
@@ -222,6 +228,7 @@ does not fit raises `MemoryError` with the byte count.
 |--------|------|
 | `latch(exposure)` | Load the exposure as starting state and input current, settle, return the settled cube as a length-N float32 array (a copy). |
 | `train(exposure)` | Add `eta * e_v * e_u` to every edge and clamp to [-1, 1]. No sweep; the cube is unchanged. |
+| `train_batch(exposures, passes=1)` | `passes` rounds of `train` over every exposure, in one call. `exposures` has shape (count, ...), one exposure per entry along the first axis. Bit for bit the weights the loop gives, many times faster. |
 | `energy(state, input=None)` | Hopfield's energy of `state` under the current weights with `input` as the current. `input` omitted means the state is its own input. `state` values must lie in [-1, 1]. |
 | `save(path)` / `Hopfield.load(path)` | Pickle constructor config + weights. |
 
@@ -316,12 +323,13 @@ values of them; only dim and distance must match.
 
 - One `Hopfield` instance is **not thread-safe** for concurrent calls from
   multiple host threads. Separate instances on separate threads are fine:
-  the extension releases the GIL during `latch`, `train`, `energy`, and a
-  weights load.
+  the extension releases the GIL during `latch`, `train`, `train_batch`,
+  `energy`, and a weights load.
 - The settle is sequential by design: the in-place index order is what
   makes every rewrite a descent, so there is no parallel sweep.
 - Per-sweep cost is `N · degree` multiply-adds plus a tanh per vertex;
-  `train` and `energy` visit each of the `N · degree / 2` edges once.
+  `train` rewrites all `N · degree` weights, and `energy` visits each of
+  the `N · degree / 2` edges once.
 - Every `weights` read copies `4 · N · degree` bytes; read it once and
   keep the array rather than reading it in a loop.
 - There is no built-in noise, corruption, or packing helper; hosts add
@@ -353,6 +361,7 @@ The C++ core is compiled into the extension itself.
 | gain | Scale on the local field inside tanh. |
 | input_gain | Scale of the input current held on every vertex during a settle. |
 | eta | The training step per exposure on an edge weight. |
+| pass | One round of training over every pattern in a set. |
 | sweep | One in-place rewrite of every even-popcount vertex in index order, then every odd-popcount vertex. |
 | settle | Sweeps repeated until one moves every vertex by at most rest_tolerance, or sweep_budget is spent. |
 | rest_tolerance | The largest move at one vertex, the absolute difference between the new and old state, that still counts as rest. Finite, 0 or more; default 0, every written float must equal the one it replaced. A sweep that moves every vertex by at most this ends the settle with `at_rest` True. |

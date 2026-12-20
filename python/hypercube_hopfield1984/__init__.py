@@ -17,6 +17,9 @@ Quick start::
     for _ in range(50):
         net.train(pattern)          # 2^k float32 values, k <= dim
     latch = net.latch(pattern)      # (N,) float32, N = 2^dim
+
+    net.train_batch(patterns, passes=50)   # (count, 2^k): the same loop
+                                           # over many patterns, in one call
 """
 
 from __future__ import annotations
@@ -113,8 +116,8 @@ class Hopfield:
     -----
     This class is **not thread-safe** for concurrent calls on one instance.
     Separate instances on separate threads are independent: the extension
-    releases the GIL during ``latch``, ``train``, ``energy``, and a weights
-    load.
+    releases the GIL during ``latch``, ``train``, ``train_batch``,
+    ``energy``, and a weights load.
 
     The weight matrix is 4 * N * degree bytes. dim 10 at distance 5 is
     1 MB; dim 12 at distance 6 is 15 MB; the top of the dim range does not
@@ -194,6 +197,38 @@ class Hopfield:
         """Add ``eta * e_v * e_u`` to every edge and clamp to [-1, 1]. No
         sweep; the cube is unchanged."""
         self._core.train(_to_float32(exposure))
+
+    def train_batch(self, exposures, passes: int = 1) -> None:
+        """``passes`` rounds of ``train`` over every exposure, in one call.
+
+        The weights come out bit for bit the same as from ::
+
+            for _ in range(passes):
+                for e in exposures:
+                    net.train(e)
+
+        but each weight is read and written in memory once, which is many
+        times faster.
+
+        Parameters
+        ----------
+        exposures : array-like
+            Shape (count, ...): one exposure per entry along the first
+            axis, each raveling to the same 2^k finite values, k <= dim.
+            Converted to float32.
+        passes : int
+            Rounds over the whole set. >= 1. Default 1.
+        """
+        arr = np.ascontiguousarray(exposures, dtype=np.float32)
+        if arr.ndim < 2 or arr.shape[0] == 0:
+            raise ValueError(
+                "exposures must have shape (count, ...) with count >= 1, "
+                f"got shape {arr.shape}"
+            )
+        passes = _as_index("passes", passes)
+        if not (1 <= passes < 2**64):
+            raise ValueError(f"passes must be in [1, 2**64), got {passes}")
+        self._core.train_batch(arr.ravel(), arr.shape[0], passes)
 
     def energy(self, state, input=None) -> float:
         """Hopfield's energy of ``state`` under the current weights with

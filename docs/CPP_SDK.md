@@ -173,6 +173,13 @@ Energy(Cube(), exposure)          (where the settle ended; optional)
 `Train` never sweeps and `Latch` never touches the weights, so the two can
 be interleaved in any order. The latch is valid until the next `Latch`.
 
+When the patterns are all in hand, the two training loops are one call:
+`net.Train(all, count, passes)`, with the `count` patterns laid end to end
+in `all`. It gives bit for bit the weights the loops give and is many
+times faster, because each weight is read and written in memory once
+instead of once per pattern per pass. It allocates
+`(2 · degree + pattern length) · count` floats for the length of the call.
+
 ## What a latch is
 
 ```text
@@ -251,6 +258,8 @@ there is `std::bad_alloc`.
 Hopfield net(cfg);                            // validates, allocates once
 
 net.Train(std::span<const float>{e});         // 2^k values; no sweep
+net.Train(all, count, passes);                // count exposures end to end,
+                                              // passes rounds, in one call
 std::span<const float> latch = net.Latch(e);  // settle; length N; valid
                                               // until the next Latch
 net.Cube();          // the same span; throws std::logic_error before Latch
@@ -330,9 +339,12 @@ the same thing (config + weights).
   instances on separate threads are independent; `recall_benchmark.cpp`
   runs one per grid cell on a worker pool.
 - Per-sweep cost is `N · degree` multiply-adds plus a tanh per vertex;
-  `Train` and `Energy` visit each of the `N · degree / 2` edges once.
-- Memory: `4 · N · degree` bytes of weights plus two N-float cubes,
-  allocated once in the constructor and never reallocated.
+  `Train` rewrites all `N · degree` weights, and `Energy` visits each of
+  the `N · degree / 2` edges once.
+- Memory: `4 · N · degree` bytes of weights plus four arrays of N floats,
+  allocated once in the constructor and never reallocated. The
+  many-exposure `Train` is the one call that allocates working memory of
+  its own.
 - The settle is sequential by design: the in-place index order is what
   makes every rewrite a descent, so there is no parallel sweep.
 - There is no built-in noise, corruption, or packing helper; the examples
@@ -365,6 +377,7 @@ There are no third-party dependencies.
 | gain | Scale on hᵥ inside tanh. |
 | input gain | Scale of the input current held on every vertex during a settle. |
 | η (eta) | The training step per exposure on an edge weight. |
+| pass | One round of training over every pattern in a set. |
 | sweep | One in-place rewrite of every even-popcount vertex in index order, then every odd-popcount vertex. |
 | settle | Sweeps repeated until one moves every vertex by at most the rest tolerance, or the sweep budget is spent. |
 | rest tolerance | The largest move at one vertex, the absolute difference between the new and old state, that still counts as rest. Finite, 0 or more. Zero means every written float must equal the one it replaced. A sweep that moves every vertex by at most this ends the settle with AtRest true. |

@@ -47,6 +47,10 @@ float Clamp11(float w)
     return w;
 }
 
+/// Weights the many-exposure Train carries through all its steps at a time.
+/// Of 32, 64, 128, and 256, this was the fastest in the benchmark's time mode.
+constexpr size_t kTrainBlock = 64;
+
 } // namespace
 
 Hopfield::Hopfield(const HopfieldConfig& cfg)
@@ -95,9 +99,20 @@ Hopfield::Hopfield(const HopfieldConfig& cfg)
     if (n_ > std::numeric_limits<size_t>::max() / degree)
         throw std::invalid_argument("Hopfield weight count overflows");
 
+    // Ascending masks have a non-decreasing highest bit, so each highest bit
+    // owns one run of mask indices.
+    top_begin_.assign(cfg_.dim + 1, static_cast<uint32_t>(degree));
+    for (size_t k = degree; k-- > 0;)
+        top_begin_[std::bit_width(masks_[k]) - 1] = static_cast<uint32_t>(k);
+    for (size_t t = cfg_.dim; t-- > 0;)
+        top_begin_[t] = std::min(top_begin_[t], top_begin_[t + 1]);
+
     weight_.assign(n_ * degree, 0.f);
     state_.assign(n_, 0.f);
     input_.assign(n_, 0.f);
+    train_e_.assign(n_, 0.f);
+    train_s_.assign(n_, 0.f);
+    train_g_.assign(degree, 0.f);
 
     if (cfg_.init_scale == 0.f)
         return;
@@ -234,19 +249,111 @@ void Hopfield::Train(std::span<const float> exposure)
     CheckExposure(exposure);
     const size_t degree = masks_.size();
     const size_t mask = exposure.size() - 1;
+    float* const e = train_e_.data();
+    float* const s = train_s_.data();
+    float* const g = train_g_.data();
+    const uint32_t* const masks = masks_.data();
     for (size_t v = 0; v < n_; ++v)
     {
-        float* row = weight_.data() + v * degree;
-        for (size_t k = 0; k < degree; ++k)
+        e[v] = exposure[v & mask];
+        s[v] = cfg_.eta * e[v];
+    }
+
+    // Every row is rewritten in place, start to end. The step on an edge is
+    // (eta * e at the owner) * (e at the other end) from whichever end
+    // computes it, so both rows of the edge receive the same float.
+    for (size_t v = 0; v < n_; ++v)
+    {
+        float* const row = weight_.data() + v * degree;
+        const uint32_t vv = static_cast<uint32_t>(v);
+        const float ev = e[v];
+        const float sv = s[v];
+        for (size_t t = 0; t < cfg_.dim; ++t)
         {
-            if ((static_cast<uint32_t>(v) & top_[k]) != 0)
-                continue;
-            const size_t u = v ^ masks_[k];
-            const float ev = exposure[v & mask];
-            const float eu = exposure[u & mask];
-            const float w = Clamp11(row[k] + cfg_.eta * ev * eu);
-            row[k] = w;
-            weight_[u * degree + k] = w;
+            const size_t begin = top_begin_[t];
+            const size_t end = top_begin_[t + 1];
+            const bool owner = ((vv >> t) & 1u) == 0u;
+            const float* const table = owner ? e : s;
+            const float c = owner ? sv : ev;
+            for (size_t k = begin; k < end; ++k)
+                g[k] = table[vv ^ masks[k]];
+            for (size_t k = begin; k < end; ++k)
+                row[k] = Clamp11(row[k] + c * g[k]);
+        }
+    }
+}
+
+void Hopfield::Train(std::span<const float> exposures, size_t count, size_t passes)
+{
+    if (count == 0 || passes == 0)
+        throw std::invalid_argument("Hopfield::Train count and passes must be >= 1");
+    if (exposures.size() % count != 0)
+        throw std::invalid_argument(
+            "Hopfield::Train length must be count times the exposure length");
+    const size_t len = exposures.size() / count;
+    // Each exposure passes the one-exposure rules: a power-of-two length in
+    // [1, N] and finite values. A length of 0 fails at the first one.
+    for (size_t p = 0; p < count; ++p)
+        CheckExposure(exposures.subspan(p * len, len));
+
+    const size_t degree = masks_.size();
+    const uint32_t lmask = static_cast<uint32_t>(len - 1);
+    const uint32_t* const masks = masks_.data();
+
+    // eta times every exposure value. The exposures are read where they are.
+    std::vector<float> scaled(exposures.size());
+    for (size_t i = 0; i < exposures.size(); ++i)
+        scaled[i] = cfg_.eta * exposures[i];
+    // For the row in hand, the two factors of every step: [exposure][mask].
+    // Their product is (eta * e at the owner) * (e at the other end), the
+    // same float the one-exposure Train adds.
+    std::vector<float> factor_a(count * degree);
+    std::vector<float> factor_b(count * degree);
+
+    for (size_t v = 0; v < n_; ++v)
+    {
+        const uint32_t vv = static_cast<uint32_t>(v);
+        for (size_t p = 0; p < count; ++p)
+        {
+            const float* const e = exposures.data() + p * len;
+            const float* const s = scaled.data() + p * len;
+            float* const a = factor_a.data() + p * degree;
+            float* const b = factor_b.data() + p * degree;
+            const float ev = e[vv & lmask];
+            const float sv = s[vv & lmask];
+            for (size_t t = 0; t < cfg_.dim; ++t)
+            {
+                const size_t begin = top_begin_[t];
+                const size_t end = top_begin_[t + 1];
+                const bool owner = ((vv >> t) & 1u) == 0u;
+                const float* const table = owner ? e : s;
+                const float c = owner ? sv : ev;
+                for (size_t k = begin; k < end; ++k)
+                {
+                    a[k] = c;
+                    b[k] = table[(vv ^ masks[k]) & lmask];
+                }
+            }
+        }
+
+        // A block of the row takes every step of every pass before the next
+        // block starts, so each weight is read and written in memory once.
+        // Each weight still sees its steps in the loop's order.
+        float* const row = weight_.data() + v * degree;
+        for (size_t k0 = 0; k0 < degree; k0 += kTrainBlock)
+        {
+            const size_t nb = std::min(kTrainBlock, degree - k0);
+            float* __restrict w = row + k0;
+            for (size_t pass = 0; pass < passes; ++pass)
+            {
+                for (size_t p = 0; p < count; ++p)
+                {
+                    const float* __restrict a = factor_a.data() + p * degree + k0;
+                    const float* __restrict b = factor_b.data() + p * degree + k0;
+                    for (size_t j = 0; j < nb; ++j)
+                        w[j] = Clamp11(w[j] + a[j] * b[j]);
+                }
+            }
         }
     }
 }

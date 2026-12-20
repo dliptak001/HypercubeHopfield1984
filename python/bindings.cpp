@@ -8,8 +8,8 @@
 // caller's buffer, so a forcecast temporary is a safe exposure; the spans
 // Latch and Cube return and the reference Weights returns point into the
 // object and are overwritten in place, so every output is copied to a fresh
-// numpy array. Latch, Train, Energy, and LoadWeights touch only the object's
-// own storage, so they run with the GIL released.
+// numpy array. Latch, both Trains, Energy, and LoadWeights touch only the
+// object's own storage, so they run with the GIL released.
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -97,6 +97,15 @@ PYBIND11_MODULE(_core, m)
             self.Train(AsSpan(buf));
         }, py::arg("exposure"),
            "Add eta * e_v * e_u to every edge and clamp to [-1, 1].")
+
+        .def("train_batch", [](Hopfield& self, FloatArray exposures, size_t count,
+                               size_t passes) {
+            const auto buf = exposures.request();
+            py::gil_scoped_release release;
+            self.Train(AsSpan(buf), count, passes);
+        }, py::arg("exposures"), py::arg("count"), py::arg("passes"),
+           "passes rounds of train over count exposures laid end to end, in "
+           "one call; the same weights as the loop.")
 
         .def("energy", [](const Hopfield& self, FloatArray state, FloatArray input) {
             const auto sbuf = state.request();

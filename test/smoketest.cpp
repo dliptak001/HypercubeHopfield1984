@@ -196,6 +196,47 @@ int main()
         CHECK(again.size() == 64, "latching a view of the own cube is safe");
     }
 
+    // ---- many exposures in one Train call: the same bits as the loop ----
+    for (size_t d : {size_t{1}, size_t{2}, size_t{3}}) {
+        // eta 0.2 drives weights onto the clamp; the random start makes every
+        // weight begin somewhere different.
+        HopfieldConfig c = Base(6, d); c.eta = 0.2f; c.init_scale = 0.5f; c.seed = 7;
+        const size_t count = 5, passes = 7;
+        for (size_t len : {size_t{64}, size_t{8}, size_t{1}}) {
+            std::vector<float> all;
+            for (size_t p = 0; p < count; ++p) {
+                auto e = RandomPattern(len, rng);
+                all.insert(all.end(), e.begin(), e.end());
+            }
+            Hopfield looped(c), batched(c);
+            for (size_t pass = 0; pass < passes; ++pass)
+                for (size_t p = 0; p < count; ++p)
+                    looped.Train(std::span<const float>(all).subspan(p * len, len));
+            batched.Train(all, count, passes);
+            CHECK(batched.Weights() == looped.Weights(),
+                  "d %zu length %zu: one call should give the loop's weights exactly", d, len);
+            bool clamped = false;
+            for (float w : batched.Weights()) if (w == 1.f || w == -1.f) clamped = true;
+            CHECK(clamped || len != 64, "d %zu length %zu: the test should reach the clamp", d, len);
+            CHECK(!batched.Latched(), "d %zu length %zu: the many-exposure Train should not latch", d, len);
+        }
+
+        Hopfield h(c);
+        std::vector<float> ok(3 * 64, 0.25f);
+        const auto w0 = h.Weights();
+        CHECK(Throws([&] { h.Train(ok, 0, 1); }), "d %zu count 0 should throw", d);
+        CHECK(Throws([&] { h.Train(ok, 3, 0); }), "d %zu passes 0 should throw", d);
+        CHECK(Throws([&] { h.Train(ok, 5, 1); }), "d %zu length not a multiple of count should throw", d);
+        CHECK(Throws([&] { h.Train(ok, 1, 1); }), "d %zu exposure longer than N should throw", d);
+        CHECK(Throws([&] { h.Train(std::span<const float>(ok).first(3 * 24), 3, 1); }),
+              "d %zu exposure length 24 should throw", d);
+        CHECK(Throws([&] { h.Train(std::span<const float>(ok).first(0), 3, 1); }),
+              "d %zu empty exposures should throw", d);
+        std::vector<float> nf = ok; nf[2 * 64 + 5] = nan;
+        CHECK(Throws([&] { h.Train(nf, 3, 1); }), "d %zu non-finite value in the last exposure should throw", d);
+        CHECK(h.Weights() == w0, "d %zu rejected calls should leave the weights unchanged", d);
+    }
+
     // ---- determinism and value semantics ----
     {
         HopfieldConfig c = Base(6, 2);

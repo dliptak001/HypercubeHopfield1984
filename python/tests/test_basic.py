@@ -218,6 +218,57 @@ def test_latch_and_train_contracts():
     assert net.latch(net.cube).shape == (64,)   # the own cube is a valid exposure
 
 
+# ── Many exposures in one call ──
+
+@pytest.mark.parametrize("d", [1, 2, 3])
+@pytest.mark.parametrize("length", [64, 8, 1])
+def test_train_batch_matches_the_loop_exactly(d, length):
+    # eta 0.2 drives weights onto the clamp; init_scale starts each weight
+    # somewhere different.
+    rng = np.random.default_rng(100 * d + length)
+    exposures = rng.uniform(-1.0, 1.0, (5, length)).astype(np.float32)
+    kw = dict(dim=6, distance=d, eta=0.2, init_scale=0.5, seed=7)
+    looped, batched = make_net(**kw), make_net(**kw)
+    for _ in range(7):
+        for e in exposures:
+            looped.train(e)
+    batched.train_batch(exposures, passes=7)
+    np.testing.assert_array_equal(batched.weights, looped.weights)
+    if length == 64:
+        assert np.any(np.abs(batched.weights) == 1.0)   # the clamp was reached
+    assert not batched.latched
+
+
+def test_train_batch_shapes_and_default_passes():
+    rng = np.random.default_rng(8)
+    exposures = rng.uniform(-1.0, 1.0, (3, 8, 8)).astype(np.float32)
+    a, b = make_net(), make_net()
+    a.train_batch(exposures)                    # (count, 8, 8): each ravels to 64
+    for e in exposures:
+        b.train(e)
+    np.testing.assert_array_equal(a.weights, b.weights)
+    c = make_net()
+    c.train_batch(exposures.tolist(), passes=np.int64(1))   # nested lists, numpy int
+    np.testing.assert_array_equal(c.weights, a.weights)
+
+
+def test_train_batch_rejects_bad_arguments():
+    net = make_net()
+    ok = np.full((3, 64), 0.25, dtype=np.float32)
+    before = net.weights
+    for bad in (ok[0], ok[:0], np.zeros((3, 24), dtype=np.float32),
+                np.zeros((1, 128), dtype=np.float32), np.float32(0.5)):
+        with pytest.raises(ValueError):
+            net.train_batch(bad)
+    nf = ok.copy(); nf[2, 5] = np.nan
+    with pytest.raises(ValueError):
+        net.train_batch(nf)
+    for passes in (0, -1, 1.0, True, 2**64):
+        with pytest.raises(ValueError):
+            net.train_batch(ok, passes=passes)
+    np.testing.assert_array_equal(net.weights, before)   # rejected calls change nothing
+
+
 # ── Determinism and independence ──
 
 def test_determinism():

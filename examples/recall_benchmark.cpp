@@ -11,7 +11,8 @@
 //   scale dim [P] [d]   a wide gain x input_gain grid at one distance
 //   time  dim [P] [d]   one network at the scaling-rule point, on one thread:
 //                       seconds spent in Train, Energy, and Latch, and a hash
-//                       of the weights and of every latch
+//                       of the weights and of every latch; then the same
+//                       training as one many-exposure Train call
 // A fifth argument names the exemplar file; the default is kPath. If the
 // file cannot be opened every pattern is synthesized and the banner says so.
 // Columns: stored is a stored pattern latched as itself; repair is a pattern
@@ -345,7 +346,7 @@ int main(int argc, char** argv)
         std::printf("build: %s; 1 thread, %s; %d repeats\n", BuildInfo().c_str(),
                     pinned ? "pinned to a fast core" : "not pinned", kTimeRepeats);
 
-        // Train and Energy visit each edge once; a sweep reads every tap of every vertex.
+        // An edge is one neighbor pair, N * degree / 2 of them; a sweep reads every tap of every vertex.
         const double edges = static_cast<double>(size_t{1} << dim) * static_cast<double>(degree) / 2.0;
         const size_t trains = static_cast<size_t>(kPasses) * ps.size();
         double best_train = 1e300, best_energy = 1e300, best_latch = 1e300, energy_sum = 0;
@@ -377,6 +378,24 @@ int main(int argc, char** argv)
             best_latch = std::min(best_latch, stats.seconds);
         }
 
+        // The same training as one many-exposure Train call, on a fresh
+        // network each time. Its weights hash must equal the loop's.
+        std::vector<float> all;
+        for (auto& e : ps) all.insert(all.end(), e.begin(), e.end());
+        double best_batch = 1e300;
+        for (int rep = 0; rep < kTimeRepeats; ++rep) {
+            Hopfield net(cfg);
+            const auto t0 = Clock::now();
+            net.Train(all, ps.size(), static_cast<size_t>(kPasses));
+            const double batch_s = Since(t0);
+            std::printf("one-call run %d: train %.3f s | weights %016llx\n", rep + 1, batch_s,
+                        static_cast<unsigned long long>(Hash(net.Weights())));
+            std::fflush(stdout);
+            best_batch = std::min(best_batch, batch_s);
+        }
+
+        std::printf("best one-call train %8.3f s: 1 call, %.3f ns per edge per step\n",
+                    best_batch, 1e9 * best_batch / (static_cast<double>(trains) * edges));
         std::printf("best train  %8.3f s: %zu calls, %.4f ms per call, %.3f ns per edge\n",
                     best_train, trains, 1e3 * best_train / static_cast<double>(trains),
                     1e9 * best_train / (static_cast<double>(trains) * edges));

@@ -6,7 +6,7 @@
 
 A vertex is an integer v from 0 to N − 1, where N = 2ᵈⁱᵐ and dim runs from 1 to 31. Two vertices are neighbors when their indices differ in exactly `distance` bits. Each such difference is a mask, an index with `distance` bits set, and stepping to a neighbor is one XOR: neighbor_j = v ^ mask_j. The masks are every dim-bit integer with `distance` bits set, kept in ascending order, so every vertex has the same degree, C(dim, distance). At distance 1 the masks are 1, 2, 4, …, and the graph is the ordinary hypercube; on dim 10 the degrees for distance 1 to 5 are 10, 45, 120, 210, 252. The distance runs from 1 to max(1, dim/2), the middle shell, above which the degrees repeat in reverse. Weight storage and the cost of a sweep grow with the degree.
 
-A mask is never zero, so no vertex is its own neighbor and no field includes its own state. Each edge is one pair, read from either end; for bookkeeping its owner is the endpoint whose bit is clear at the highest set bit of the mask, and training and the energy touch each edge once, there. Flipping an odd number of bits changes the parity of the popcount, the number of 1-bits in the index. So at odd distance every edge joins an even-popcount vertex to an odd-popcount vertex, the graph splits into two classes with no edge inside either, and that split is what makes the sweep safe. At even distance the parity is preserved, an edge joins two vertices of the same class, and the sweep has to be a little more careful; both cases are covered below.
+A mask is never zero, so no vertex is its own neighbor and no field includes its own state. Each edge is one pair, read from either end; for bookkeeping its owner is the endpoint whose bit is clear at the highest set bit of the mask, and the energy counts each edge once, there. Flipping an odd number of bits changes the parity of the popcount, the number of 1-bits in the index. So at odd distance every edge joins an even-popcount vertex to an odd-popcount vertex, the graph splits into two classes with no edge inside either, and that split is what makes the sweep safe. At even distance the parity is preserved, an edge joins two vertices of the same class, and the sweep has to be a little more careful; both cases are covered below.
 
 ## How a vertex moves
 
@@ -84,7 +84,7 @@ The three rows are one rule: gain = 7.56 / degree, input gain = degree / 12.6. W
 | mask, j | A mask is an index with exactly `distance` bits set; neighbor j of v is v XOR mask j. Masks are kept in ascending order, j from 0 through degree − 1. |
 | degree | Neighbors per vertex, C(dim, distance). |
 | edge | A neighbor pair. N·degree/2 of them. |
-| owner | The endpoint of an edge whose bit is clear at the highest set bit of the edge's mask. Training and the energy visit each edge once, there. |
+| owner | The endpoint of an edge whose bit is clear at the highest set bit of the edge's mask. The energy counts each edge once, there. |
 | popcount | The number of 1-bits in an index. At odd distance every edge joins an even-popcount vertex to an odd-popcount one. |
 | cube | The network's state: one float per vertex, in [−1, 1] once settled. |
 | exposure, k | The caller's pattern: 2ᵏ finite floats, k from 0 through dim. Vertex v carries the value at the position named by its low k bits. |

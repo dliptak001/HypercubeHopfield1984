@@ -69,7 +69,10 @@ struct HopfieldConfig
 /// instance. docs/hopfield.md has the full description.
 ///
 /// Buffers. All storage is allocated once in the constructor and never
-/// reallocated: 4 * N * degree bytes of weights plus two N-float cubes.
+/// reallocated: 4 * N * degree bytes of weights plus four arrays of N floats
+/// (the cube, the input, and Train's two working copies of the exposure).
+/// The one exception is the many-exposure Train, which allocates working
+/// memory for the length of the call.
 /// The class never keeps a pointer into a caller's buffer; every argument
 /// span is consumed within the call, so a temporary is safe. Spans returned
 /// by Latch and Cube, and the reference from Weights, point into this object:
@@ -110,6 +113,22 @@ public:
     /// Weights() is not, since Train rewrites those rows while reading them.
     /// @throws std::invalid_argument on the same exposure rules as Latch.
     void Train(std::span<const float> exposure);
+
+    /// @p passes rounds of Train over @p count exposures, in one call. The
+    /// weights come out bit for bit the same as from the loop
+    ///     for each pass: for each exposure, in order: Train(exposure)
+    /// but each weight is read and written in memory once, which is many
+    /// times faster. @p exposures holds the exposures one after another,
+    /// all of one length 2^k, k <= dim. No sweep; the cube is unchanged.
+    /// Working memory of (2 * Degree() + 2^k) * count floats is allocated
+    /// for the call and freed when it returns. A view of the cube is a valid
+    /// exposure; a view of Weights() is not.
+    /// @throws std::invalid_argument if count or passes is 0, the length is
+    ///         not count times a power of two in [1, N], or a value is not
+    ///         finite. The weights are unchanged after a throw.
+    /// @throws std::bad_alloc if the working memory does not fit; the
+    ///         weights are unchanged.
+    void Train(std::span<const float> exposures, size_t count, size_t passes);
 
     /// Hopfield's energy of @p state under the current weights with @p input
     /// applied as the current I_v = input_gain * input_v. Each is tiled onto
@@ -178,8 +197,17 @@ private:
     /// Neighbor k of v is v ^ masks_[k].
     std::vector<uint32_t> masks_;
     /// Highest set bit of each mask. The edge along mask k is owned by the
-    /// endpoint whose bit there is clear; Train and Energy visit each edge once.
+    /// endpoint whose bit there is clear; Energy, LoadWeights, and the random
+    /// start visit each edge once, at its owner.
     std::vector<uint32_t> top_;
+    /// dim + 1 entries. The masks whose highest set bit is bit t are
+    /// masks_[top_begin_[t]] up to masks_[top_begin_[t + 1]].
+    std::vector<uint32_t> top_begin_;
+    /// Train's working storage: the exposure tiled to length N, eta times
+    /// it, and one row's worth of neighbor values.
+    std::vector<float> train_e_;
+    std::vector<float> train_s_;
+    std::vector<float> train_g_;
     /// Row-major N x degree. weight_[v * degree + k] is the edge from v along
     /// mask k, equal to weight_[(v ^ masks_[k]) * degree + k].
     std::vector<float> weight_;
