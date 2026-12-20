@@ -20,6 +20,7 @@ Quick start::
 
     net.train_batch(patterns, passes=50)   # (count, 2^k): the same loop
                                            # over many patterns, in one call
+    cubes = net.latch_batch(patterns)      # (count, N): every latch, in one call
 """
 
 from __future__ import annotations
@@ -116,8 +117,8 @@ class Hopfield:
     -----
     This class is **not thread-safe** for concurrent calls on one instance.
     Separate instances on separate threads are independent: the extension
-    releases the GIL during ``latch``, ``train``, ``train_batch``,
-    ``energy``, and a weights load.
+    releases the GIL during ``latch``, ``latch_batch``, ``train``,
+    ``train_batch``, ``energy``, and a weights load.
 
     The weight matrix is 4 * N * degree bytes. dim 10 at distance 5 is
     1 MB; dim 12 at distance 6 is 15 MB; the top of the dim range does not
@@ -192,6 +193,55 @@ class Hopfield:
             array until the next ``latch``.
         """
         return self._core.latch(_to_float32(exposure))
+
+    def latch_batch(self, exposures, return_record: bool = False):
+        """Latch every exposure, in one call.
+
+        Each cube comes out bit for bit the same as from ::
+
+            for e in exposures:
+                net.latch(e)
+
+        and afterwards ``cube``, ``sweep_count``, and ``at_rest`` are the
+        last exposure's, as after that loop. A dozen or more exposures
+        settle sixteen at a time, side by side, which takes less time than
+        the loop; fewer are latched one by one.
+
+        Parameters
+        ----------
+        exposures : array-like
+            Shape (count, ...): one exposure per entry along the first
+            axis, each raveling to the same 2^k finite values, k <= dim.
+            Converted to float32.
+        return_record : bool
+            Also return each settle's sweep count and whether it came to
+            rest. Default False.
+
+        Returns
+        -------
+        ndarray
+            Shape (count, N), float32: row i is exposure i's settled cube.
+            With ``return_record``, a tuple of that array, an int64 array
+            of the count sweep counts, and a bool array of the count rest
+            flags.
+        """
+        arr = np.ascontiguousarray(exposures, dtype=np.float32)
+        if arr.ndim < 2 or arr.shape[0] == 0:
+            raise ValueError(
+                "exposures must have shape (count, ...) with count >= 1, "
+                f"got shape {arr.shape}"
+            )
+        # Checked here so a bad length raises before the cubes are allocated.
+        length = arr.size // arr.shape[0]
+        if length == 0 or length > self.N or length & (length - 1):
+            raise ValueError(
+                "each exposure must hold a power-of-two number of values in "
+                f"[1, {self.N}], got {length}"
+            )
+        cubes, sweep_counts, at_rest = self._core.latch_batch(arr.ravel(), arr.shape[0])
+        if return_record:
+            return cubes, sweep_counts, at_rest
+        return cubes
 
     def train(self, exposure) -> None:
         """Add ``eta * e_v * e_u`` to every edge and clamp to [-1, 1]. No

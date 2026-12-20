@@ -180,6 +180,16 @@ times faster, because each weight is read and written in memory once
 instead of once per pattern per pass. It allocates
 `(2 · degree + pattern length) · count` floats for the length of the call.
 
+Latching has the same one-call form: `net.Latch(all, count, cubes)` settles
+the `count` exposures laid end to end in `all` and writes each settled cube
+into `cubes`, `count · N` floats of the caller's. Every cube is bit for bit
+the one the loop of `Latch` calls gives, and `Cube()`, `SweepCount()`, and
+`AtRest()` are left as that loop leaves them, holding the last exposure's
+settle. A dozen or more exposures settle sixteen at a time, side by side,
+which is faster than the loop; fewer are latched one by one. Two optional
+spans receive each settle's sweep count and whether it came to rest. It
+allocates `32 · N` floats for the length of the call.
+
 ## What a latch is
 
 ```text
@@ -262,6 +272,10 @@ net.Train(all, count, passes);                // count exposures end to end,
                                               // passes rounds, in one call
 std::span<const float> latch = net.Latch(e);  // settle; length N; valid
                                               // until the next Latch
+net.Latch(all, count, cubes);                 // count exposures end to end;
+                                              // cubes receives count * N floats
+net.Latch(all, count, cubes, sweeps, rest);   // and each settle's sweep count
+                                              // and rest flag, count of each
 net.Cube();          // the same span; throws std::logic_error before Latch
 net.SweepCount();    // sweeps the last Latch ran, 1..sweep_budget
 net.AtRest();        // tolerance stopped it (true) or the budget (false)
@@ -291,7 +305,9 @@ it off. A moved-from instance may only be assigned to or destroyed.
   present in both endpoints' rows with the same value.
 - The class never keeps a pointer into a caller's buffer; a temporary is a
   safe argument. A view of the own cube is a valid exposure for `Latch`; a
-  view of `Weights()` is not an exposure for `Train`.
+  view of `Weights()` is not an exposure for `Train`. The many-exposure
+  `Latch` writes its cubes into a buffer of the caller's, which may not
+  overlap the exposures.
 - Everything is `float`; sizes and indices are `size_t`.
 
 ## Error handling
@@ -343,8 +359,8 @@ the same thing (config + weights).
   the `N · degree / 2` edges once.
 - Memory: `4 · N · degree` bytes of weights plus four arrays of N floats,
   allocated once in the constructor and never reallocated. The
-  many-exposure `Train` is the one call that allocates working memory of
-  its own.
+  many-exposure `Train` and the many-exposure `Latch` are the two calls
+  that allocate working memory of their own.
 - The settle is sequential by design: the in-place index order is what
   makes every rewrite a descent, so there is no parallel sweep.
 - There is no built-in noise, corruption, or packing helper; the examples

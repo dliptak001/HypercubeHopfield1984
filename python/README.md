@@ -202,6 +202,7 @@ rule, gain = 7.56 / degree and input gain = degree / 12.6.
 - **One class**: `hypercube_hopfield1984.Hopfield` is the whole product surface
 - **`train` / `latch` / `energy`**: exposed one-to-one with the C++ API
 - **`train_batch`**: many patterns and passes in one call, with the same weights as the loop
+- **`latch_batch`**: many patterns latched in one call, with the same cubes as the loop
 - **dim 1 through 31**: N = 2ᵈⁱᵐ vertices; `distance` picks the degree, the capacity lever
 - **Graded throughout**: states and weights are floats in [−1, 1]; nothing is rounded to ±1
 - **Short exposures tile**: a 2ᵏ pattern repeats onto every copy of the low-k cube
@@ -209,7 +210,7 @@ rule, gain = 7.56 / degree and input gain = degree / 12.6.
 - **Weights as NumPy**: `net.weights` (settable), row-major N × degree
 - **Save / load**: `save` / `load` (pickle: config + weights)
 - **NumPy float32**: arrays converted for you; prefer contiguous float32
-- **GIL released** during `latch`, `train`, `train_batch`, `energy`, and a weights load
+- **GIL released** during `latch`, `latch_batch`, `train`, `train_batch`, `energy`, and a weights load
 
 ---
 

@@ -8,8 +8,9 @@
 // caller's buffer, so a forcecast temporary is a safe exposure; the spans
 // Latch and Cube return and the reference Weights returns point into the
 // object and are overwritten in place, so every output is copied to a fresh
-// numpy array. Latch, both Trains, Energy, and LoadWeights touch only the
-// object's own storage, so they run with the GIL released.
+// numpy array. Both Latches, both Trains, Energy, and LoadWeights touch only
+// the object's own storage and buffers made before the call, so they run
+// with the GIL released.
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -90,6 +91,34 @@ PYBIND11_MODULE(_core, m)
         }, py::arg("exposure"),
            "Load the exposure as starting state and input current, settle, "
            "and return the settled cube (length N, a copy).")
+
+        .def("latch_batch", [](Hopfield& self, FloatArray exposures, size_t count) {
+            const auto buf = exposures.request();
+            const size_t n = self.N();
+            // The output arrays are made here, under the GIL; the settle
+            // fills them with it released. A count the class rejects gets
+            // no cubes: it throws before it writes.
+            py::array_t<float> cubes(std::vector<py::ssize_t>{
+                static_cast<py::ssize_t>(count), static_cast<py::ssize_t>(n)});
+            std::vector<size_t> sweeps(count);
+            std::vector<uint8_t> rest(count);
+            {
+                const std::span<float> out(cubes.mutable_data(), count * n);
+                py::gil_scoped_release release;
+                self.Latch(AsSpan(buf), count, out, sweeps, rest);
+            }
+            py::array_t<int64_t> sweep_counts(static_cast<py::ssize_t>(count));
+            py::array_t<bool> at_rest(static_cast<py::ssize_t>(count));
+            for (size_t i = 0; i < count; ++i)
+            {
+                sweep_counts.mutable_data()[i] = static_cast<int64_t>(sweeps[i]);
+                at_rest.mutable_data()[i] = rest[i] != 0;
+            }
+            return py::make_tuple(cubes, sweep_counts, at_rest);
+        }, py::arg("exposures"), py::arg("count"),
+           "Latch count exposures laid end to end, in one call; returns the "
+           "cubes (count x N), each settle's sweep count, and whether it "
+           "came to rest. The same cubes as the loop.")
 
         .def("train", [](Hopfield& self, FloatArray exposure) {
             const auto buf = exposure.request();

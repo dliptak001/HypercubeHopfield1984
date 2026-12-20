@@ -269,6 +269,65 @@ def test_train_batch_rejects_bad_arguments():
     np.testing.assert_array_equal(net.weights, before)   # rejected calls change nothing
 
 
+@pytest.mark.parametrize("d", [1, 2, 3])
+@pytest.mark.parametrize("budget", [2, 32])
+@pytest.mark.parametrize("count", [1, 11, 12, 16, 17, 33])
+def test_latch_batch_matches_the_loop_exactly(d, budget, count):
+    # Counts on both sides of the dozen that settle side by side and of the
+    # sixteen in a group; a budget of 2 leaves settles unfinished.
+    rng = np.random.default_rng(1000 * d + 10 * budget + count)
+    kw = dict(dim=6, distance=d, sweep_budget=budget, rest_tolerance=0.001,
+              init_scale=0.3, seed=60 + d)
+    looped, batched = make_net(**kw), make_net(**kw)
+    for _ in range(3):
+        e = random_pattern(64, rng)
+        looped.train(e); batched.train(e)
+    for length in (64, 4):
+        exposures = rng.uniform(-1.0, 1.0, (count, length)).astype(np.float32)
+        want, want_sweeps, want_rest = [], [], []
+        for e in exposures:
+            want.append(looped.latch(e))
+            want_sweeps.append(looped.sweep_count)
+            want_rest.append(looped.at_rest)
+        cubes, sweeps, rest = batched.latch_batch(exposures, return_record=True)
+        assert cubes.shape == (count, 64) and cubes.dtype == np.float32
+        np.testing.assert_array_equal(cubes, np.array(want))
+        np.testing.assert_array_equal(sweeps, want_sweeps)
+        np.testing.assert_array_equal(rest, want_rest)
+        assert sweeps.dtype == np.int64 and rest.dtype == np.bool_
+        # The object is left as the loop leaves it: holding the last settle.
+        np.testing.assert_array_equal(batched.cube, looped.cube)
+        assert batched.sweep_count == looped.sweep_count
+        assert batched.at_rest == looped.at_rest
+
+
+def test_latch_batch_shapes_and_copies():
+    rng = np.random.default_rng(9)
+    exposures = rng.uniform(-1.0, 1.0, (3, 8, 8)).astype(np.float32)
+    a, b = make_net(), make_net()
+    cubes = a.latch_batch(exposures)            # (count, 8, 8): each ravels to 64
+    assert isinstance(cubes, np.ndarray) and cubes.shape == (3, 64)
+    np.testing.assert_array_equal(cubes, np.array([b.latch(e) for e in exposures]))
+    np.testing.assert_array_equal(a.latch_batch(exposures.tolist()), cubes)   # nested lists
+    assert a.latched
+    cubes[:] = 0.0                              # the result is a copy
+    assert np.any(a.cube != 0.0)
+
+
+def test_latch_batch_rejects_bad_arguments():
+    net = make_net()
+    ok = np.full((3, 64), 0.25, dtype=np.float32)
+    for bad in (ok[0], ok[:0], np.zeros((3, 24), dtype=np.float32),
+                np.zeros((1, 128), dtype=np.float32), np.zeros((2, 0), dtype=np.float32),
+                np.float32(0.5)):
+        with pytest.raises(ValueError):
+            net.latch_batch(bad)
+    nf = ok.copy(); nf[2, 5] = np.nan
+    with pytest.raises(ValueError):
+        net.latch_batch(nf)
+    assert not net.latched                      # rejected calls latch nothing
+
+
 # ── Determinism and independence ──
 
 def test_determinism():

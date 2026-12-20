@@ -161,8 +161,8 @@ for _ in range(50):
 latch = net.latch(pattern)              # (N,) float32: the settled cube
 ```
 
-The same class one-to-one: `train`, `train_batch`, `latch`, `energy`,
-`weights` (settable), `sweep_count`, `at_rest`, and pickle. Wheels for Python 3.10
+The same class one-to-one: `train`, `train_batch`, `latch`, `latch_batch`,
+`energy`, `weights` (settable), `sweep_count`, `at_rest`, and pickle. Wheels for Python 3.10
 through 3.14 on Windows, Linux, and macOS; the package source is under
 [python/](python/README.md) and the API reference is
 [docs/Python_SDK.md](docs/Python_SDK.md).

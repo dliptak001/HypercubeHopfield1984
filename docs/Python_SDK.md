@@ -145,10 +145,17 @@ When the patterns are all in hand, the two training loops are one call:
 times faster, because each weight is read and written in memory once
 instead of once per pattern per pass.
 
+Latching has the same one-call form: `cubes = net.latch_batch(patterns)`
+returns an array of shape (count, N) whose rows are bit for bit what the
+loop of `latch` calls gives. From a dozen patterns up it is faster than the
+loop, because they settle sixteen at a time, side by side.
+`return_record=True` also returns each settle's sweep count and whether it
+came to rest.
+
 ### Separate instances on threads
 
 One instance is not thread-safe, but the extension releases the GIL during
-`latch`, `train`, `train_batch`, `energy`, and a weights load, so separate instances on
+`latch`, `latch_batch`, `train`, `train_batch`, `energy`, and a weights load, so separate instances on
 separate `threading.Thread` workers get real parallelism. The C++
 benchmark runs one instance per grid cell on a worker pool; the same
 pattern works here with one `Hopfield` per thread.
@@ -227,6 +234,7 @@ does not fit raises `MemoryError` with the byte count.
 | Method | Role |
 |--------|------|
 | `latch(exposure)` | Load the exposure as starting state and input current, settle, return the settled cube as a length-N float32 array (a copy). |
+| `latch_batch(exposures, return_record=False)` | Latch every exposure, in one call. `exposures` has shape (count, ...), one exposure per entry along the first axis. Returns a (count, N) float32 array, row i the settled cube of exposure i, bit for bit what the loop of `latch` calls gives; `cube`, `sweep_count`, and `at_rest` are left holding the last settle. With `return_record=True`, returns that array, an int64 array of sweep counts, and a bool array of rest flags. |
 | `train(exposure)` | Add `eta * e_v * e_u` to every edge and clamp to [-1, 1]. No sweep; the cube is unchanged. |
 | `train_batch(exposures, passes=1)` | `passes` rounds of `train` over every exposure, in one call. `exposures` has shape (count, ...), one exposure per entry along the first axis. Bit for bit the weights the loop gives, many times faster. |
 | `energy(state, input=None)` | Hopfield's energy of `state` under the current weights with `input` as the current. `input` omitted means the state is its own input. `state` values must lie in [-1, 1]. |
@@ -323,8 +331,8 @@ values of them; only dim and distance must match.
 
 - One `Hopfield` instance is **not thread-safe** for concurrent calls from
   multiple host threads. Separate instances on separate threads are fine:
-  the extension releases the GIL during `latch`, `train`, `train_batch`,
-  `energy`, and a weights load.
+  the extension releases the GIL during `latch`, `latch_batch`, `train`,
+  `train_batch`, `energy`, and a weights load.
 - The settle is sequential by design: the in-place index order is what
   makes every rewrite a descent, so there is no parallel sweep.
 - Per-sweep cost is `N · degree` multiply-adds plus a tanh per vertex;
