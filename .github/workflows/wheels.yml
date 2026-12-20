@@ -69,12 +69,16 @@ jobs:
         include:
           - os: ubuntu-latest
             arch: x86-64-v2
+          - os: ubuntu-24.04-arm
+            arch: none
           - os: windows-latest
             arch: none
           - os: macos-15
             arch: none
           - os: macos-26
             arch: none
+          - os: macos-15-intel
+            arch: x86-64-v2
 
     steps:
       - uses: actions/checkout@v6

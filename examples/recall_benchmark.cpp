@@ -190,6 +190,15 @@ static HopfieldConfig Cfg(size_t dim, size_t distance, float input_gain, float g
             .eta = eta, .input_gain = input_gain, .seed = 0, .distance = distance};
 }
 
+// Neighbors per vertex, C(dim, distance), as Hopfield::Degree() gives it.
+static size_t Degree(size_t dim, size_t distance)
+{
+    uint64_t c = 1;   // exact at every step for dim <= 31
+    for (uint64_t i = 1; i <= distance; ++i)
+        c = c * (dim - distance + i) / i;
+    return static_cast<size_t>(c);
+}
+
 // The scaling rule, normalized to the measured dim 10 point (degree 252:
 // gain 0.03, input_gain 20).
 static float RuleGain(size_t degree) { return 7.56f / static_cast<float>(degree); }
@@ -445,7 +454,7 @@ int main(int argc, char** argv)
     const float eta0 = 0.003f;
 
     if (mode == "time") {
-        const size_t degree = Hopfield(Cfg(dim, d, 1.f, 1.f, 1.f)).Degree();
+        const size_t degree = Degree(dim, d);
         const float gain = RuleGain(degree), ig = RuleInputGain(degree);
         const HopfieldConfig cfg = Cfg(dim, d, ig, gain, eta0);
         const bool pinned = PinToFastCore();
@@ -598,7 +607,7 @@ int main(int argc, char** argv)
 
     if (mode == "tune" || mode == "scale") {
         const bool tune = mode == "tune";
-        const size_t degree = Hopfield(Cfg(dim, d, 1.f, 1.f, 1.f)).Degree();
+        const size_t degree = Degree(dim, d);
         const float g0 = RuleGain(degree), i0 = RuleInputGain(degree);
         Banner(tune ? "settings around the rule" : "a wide range of gain and input gain",
                dim, P, real, path, d, degree);
@@ -682,7 +691,7 @@ int main(int argc, char** argv)
     std::vector<Point> points;
     std::vector<Cell> cells;
     for (size_t dd = 1; dd <= dmid; ++dd) {
-        const size_t degree = Hopfield(Cfg(dim, dd, 1.f, 1.f, 1.f)).Degree();
+        const size_t degree = Degree(dim, dd);
         for (size_t p : {size_t{1}, size_t{2}, size_t{5}, size_t{10}, size_t{20}, size_t{50}, size_t{100}, size_t{200}}) {
             if (p > ps.size()) break;
             points.push_back({dd, p});

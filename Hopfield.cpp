@@ -78,6 +78,11 @@ bool Overlap(std::span<const float> a, std::span<const float> b)
 // group it, and the many-exposure Latch gives the one-exposure Latch's bits.
 // GCC takes the rule as an attribute on the function, Clang as a pragma at
 // the start of its body.
+//
+// Two things in those functions are written the way they are because of
+// that attribute, both seen with MinGW GCC 15.2. The tanh is std::tanh on a
+// float, since std::tanhf did not return. The rest test is two comparisons,
+// since std::fabs became a call instead of inline code.
 #if defined(__clang__)
 #define HOPFIELD_SUM_IN_ORDER
 #define HOPFIELD_SUM_IN_ORDER_BODY _Pragma("clang fp reassociate(off) contract(off)")

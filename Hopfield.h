@@ -75,8 +75,9 @@ struct HopfieldConfig
 /// instance. docs/hopfield.md has the full description.
 ///
 /// Buffers. All storage is allocated once in the constructor and never
-/// reallocated: 4 * N * degree bytes of weights plus four arrays of N floats
-/// (the cube, the input, and Train's two working copies of the exposure).
+/// reallocated: 4 * N * degree bytes of weights, four arrays of N floats
+/// (the cube, the input, and Train's two working copies of the exposure),
+/// and one of degree floats for Train.
 /// The exceptions are the many-exposure Train and the many-exposure Latch,
 /// which allocate working memory for the length of the call.
 /// The class never keeps a pointer into a caller's buffer; every argument
@@ -89,11 +90,12 @@ struct HopfieldConfig
 ///
 /// Tuning. eta is the training rate and gain the attractor strength, and
 /// they are independent: lower eta for slower training, lower gain for
-/// shallower basins (gain * degree of order 1 is the example's point; well
-/// below that an exposure can escape a stored pattern). gain * input_gain
-/// sets how much of the exposure passes through, so when gain drops, raise
-/// input_gain in proportion to keep it. distance and dim set capacity, not
-/// strength. examples/recall_benchmark.cpp measures any point.
+/// shallower basins (gain * degree is 7.56 at the measured operating
+/// points; well below that an exposure can escape a stored pattern).
+/// gain * input_gain sets how much of the exposure passes through, so when
+/// gain drops, raise input_gain in proportion to keep it. distance and dim
+/// set capacity, not strength. examples/recall_benchmark.cpp measures any
+/// point.
 class Hopfield
 {
 public:

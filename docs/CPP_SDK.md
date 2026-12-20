@@ -359,7 +359,8 @@ the same thing (config + weights).
 - Per-sweep cost is `N · degree` multiply-adds plus a tanh per vertex;
   `Train` rewrites all `N · degree` weights, and `Energy` visits each of
   the `N · degree / 2` edges once.
-- Memory: `4 · N · degree` bytes of weights plus four arrays of N floats,
+- Memory: `4 · N · degree` bytes of weights, four arrays of N floats, and
+  one of degree floats,
   allocated once in the constructor and never reallocated. The
   many-exposure `Train` and the many-exposure `Latch` are the two calls
   that allocate working memory of their own.
