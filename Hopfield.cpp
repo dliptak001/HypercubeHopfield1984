@@ -72,14 +72,22 @@ bool Overlap(std::span<const float> a, std::span<const float> b)
         && before(a.data(), b.data() + b.size()) && before(b.data(), a.data() + a.size());
 }
 
-// Under -ffast-math GCC may regroup a sum and fuse a multiply into an add.
-// The sweep keeps each vertex's sum in mask order, one multiply and one add
-// per tap, so a latch does not depend on how the compiler chose to group it.
-#if defined(__GNUC__) && !defined(__clang__)
+// Under -ffast-math GCC and Clang may regroup a sum and fuse a multiply into
+// an add. A settle keeps each vertex's sum in mask order, one multiply and
+// one add per tap, so a latch does not depend on how the compiler chose to
+// group it, and the many-exposure Latch gives the one-exposure Latch's bits.
+// GCC takes the rule as an attribute on the function, Clang as a pragma at
+// the start of its body.
+#if defined(__clang__)
+#define HOPFIELD_SUM_IN_ORDER
+#define HOPFIELD_SUM_IN_ORDER_BODY _Pragma("clang fp reassociate(off) contract(off)")
+#elif defined(__GNUC__)
 #define HOPFIELD_SUM_IN_ORDER \
     __attribute__((optimize("no-associative-math", "fp-contract=off")))
+#define HOPFIELD_SUM_IN_ORDER_BODY
 #else
 #define HOPFIELD_SUM_IN_ORDER
+#define HOPFIELD_SUM_IN_ORDER_BODY
 #endif
 
 } // namespace
@@ -187,6 +195,7 @@ void Hopfield::CheckExposure(std::span<const float> exposure) const
 HOPFIELD_SUM_IN_ORDER
 bool Hopfield::Sweep()
 {
+    HOPFIELD_SUM_IN_ORDER_BODY
     constexpr size_t G = kSweepGroup;
     constexpr size_t B = 2 * G;
     const size_t degree = masks_.size();
@@ -350,6 +359,7 @@ void Hopfield::Latch(std::span<const float> exposures, size_t count,
                      std::span<float> cubes, std::span<size_t> sweeps,
                      std::span<uint8_t> at_rest)
 {
+    HOPFIELD_SUM_IN_ORDER_BODY
     constexpr size_t K = kLatchLanes;
     if (count == 0)
         throw std::invalid_argument("Hopfield::Latch count must be >= 1");
