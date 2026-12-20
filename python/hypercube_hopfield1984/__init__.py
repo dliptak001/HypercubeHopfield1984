@@ -60,8 +60,9 @@ def _as_index(name, value):
 
 
 def _as_float(name, value):
-    """A real-number argument: int, float, or numpy numbers, not str."""
-    if isinstance(value, numbers.Real):
+    """A real-number argument: int, float, or numpy numbers, not bool or
+    str."""
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
         return float(value)
     raise ValueError(f"{name} must be a number, got {value!r}")
 
@@ -137,8 +138,8 @@ class Hopfield:
         if not (_DIM_MIN <= dim <= _DIM_MAX):
             raise ValueError(f"dim must be in [{_DIM_MIN}, {_DIM_MAX}], got {dim}")
         sweep_budget = _as_index("sweep_budget", sweep_budget)
-        if sweep_budget < 1:
-            raise ValueError(f"sweep_budget must be >= 1, got {sweep_budget}")
+        if not (1 <= sweep_budget < 2**64):
+            raise ValueError(f"sweep_budget must be in [1, 2**64), got {sweep_budget}")
         distance = _as_index("distance", distance)
         if not (1 <= distance <= max(1, dim // 2)):
             raise ValueError(

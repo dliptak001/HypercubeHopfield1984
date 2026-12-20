@@ -77,8 +77,9 @@ def test_integer_arguments_accept_any_integral_type(kind):
 
 @pytest.mark.parametrize("kw", [
     dict(dim=True), dict(dim=6.0), dict(dim="6"),
-    dict(sweep_budget=8.0), dict(distance=False), dict(seed=2**64), dict(seed=-1),
-    dict(gain="0.1"), dict(eta=None),
+    dict(sweep_budget=8.0), dict(sweep_budget=2**64), dict(distance=False),
+    dict(seed=2**64), dict(seed=-1),
+    dict(gain="0.1"), dict(gain=True), dict(eta=None), dict(input_gain=np.True_),
 ])
 def test_argument_types_rejected_with_value_error(kw):
     with pytest.raises(ValueError):
@@ -199,7 +200,7 @@ def test_latch_and_train_contracts():
     cube_before = net.cube
     net.train(e)
     np.testing.assert_array_equal(net.cube, cube_before)
-    assert np.all(np.abs(net.cube) < 1.0)
+    assert np.all(np.abs(net.cube) <= 1.0)   # closed: a float tanh can be exactly 1
 
     budget1 = make_net(dim=6, distance=3, sweep_budget=1)
     budget1.weights = net.weights

@@ -80,7 +80,7 @@ checks are written on the exponent bits so they hold under it.
 | Binary | Role |
 |--------|------|
 | `hopfield_example` | Trains on the fifty bundled exemplars at the dim 10 operating point; prints one exemplar's energy and sweeps per pass |
-| `hopfield_recall_benchmark` | Stored, repair, and novelty scores across parameter grids; the tool behind the README's operating-point table |
+| `hopfield_recall_benchmark` | Stored, repair, and novelty scores across parameter grids; the tool behind the README's operating-point table. Its `time` mode runs one network on one thread and prints the seconds spent in `Train`, `Energy`, and `Latch` |
 | `hopfield_smoketest` | The API contract, one printed line per check; registered with CTest |
 
 Both examples default to `data/exemplars.bin` (fifty patterns of 1024

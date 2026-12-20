@@ -18,7 +18,7 @@ The new state is the graded response:
 
 sᵥ = tanh(gain · hᵥ)
 
-tanh lands in (−1, 1). In Hopfield's paper the sigmoid has a steepness and the input has a resistance; here those are the one number `gain`, so there is no separate resistance and no separate input voltage. A small gain holds a vertex near 0. A large gain drives it to −1 or +1 by the sign of the field, which is the binary network's behavior, but the stored value is still the float tanh produced.
+tanh lands in (−1, 1); stored as a float it rounds to exactly −1 or +1 once gain · hᵥ passes about 9 in size, so a state lies in [−1, 1]. In Hopfield's paper the sigmoid has a steepness and the input has a resistance; here those are the one number `gain`, so there is no separate resistance and no separate input voltage. A small gain holds a vertex near 0. A large gain drives it to −1 or +1 by the sign of the field, which is the binary network's behavior, but the stored value is still the float tanh produced.
 
 ## The energy
 

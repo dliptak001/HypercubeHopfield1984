@@ -12,7 +12,7 @@ collective computational properties like those of two-state neurons"
 (Proc. Natl. Acad. Sci. USA 81, 3088–3092) — built on a Boolean
 hypercube. Every vertex holds a floating-point state and every edge a
 floating-point weight; the weights are clamped to [−1, 1] and a settled
-state lies in (−1, 1), the range of tanh. The caller shows the network a
+state lies in [−1, 1] too. The caller shows the network a
 pattern. In training mode the network adjusts its weights so the pattern
 becomes a low point of its energy. In latch mode the pattern plays two
 roles at once: it is the starting state of the cube, and it also stays
@@ -206,7 +206,9 @@ Targets: `HypercubeHopfield1984Core` (the library; link it from your own
 CMake project with `add_subdirectory` and `target_link_libraries`),
 `hopfield_example`, `hopfield_smoketest` (registered with CTest), and
 `hopfield_recall_benchmark` (the measurement tool behind the operating
-points; `tune|table|scale dim [P] [d] [exemplars.bin]`). Both read
+points; `tune|table|scale|time dim [P] [d] [exemplars.bin]`, where `time`
+runs one network on one thread and prints the seconds spent in training
+and in latching). Both read
 `data/exemplars.bin`, fifty patterns of 1024 float32 values bundled with
 the repository; the path is compiled in, so they run from any directory.
 The example takes another file as its one argument and the benchmark as its

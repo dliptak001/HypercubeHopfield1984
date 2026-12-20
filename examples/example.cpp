@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <random>
@@ -82,6 +83,7 @@ std::vector<float> LoadExemplars(const char* path, std::string& source)
 }
 
 int main(int argc, char** argv)
+try
 {
     const char* path = argc > 1 ? argv[1] : kDefaultPath;
     Enter("initialization");
@@ -133,4 +135,11 @@ int main(int argc, char** argv)
     Enter("done");
     Leave("trained");
     return 0;
+}
+catch (const std::exception& e)
+{
+    // A wrong-size exemplar file, or a network too large for memory.
+    std::cout << std::endl;
+    std::cerr << "hopfield_example: " << e.what() << std::endl;
+    return 1;
 }

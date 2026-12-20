@@ -9,6 +9,7 @@
 #include "Hopfield.h"
 #include "Rng.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -63,6 +64,7 @@ static std::vector<float> RandomPattern(size_t n, std::mt19937_64& rng)
 
 int main()
 {
+    const auto started = std::chrono::steady_clock::now();
     std::mt19937_64 rng(11);
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -170,8 +172,9 @@ int main()
         h.Train(e);
         CHECK(std::vector<float>(h.Cube().begin(), h.Cube().end()) == cube_before, "Train should not change the cube");
         bool in_range = true;
-        for (float x : h.Cube()) if (std::fabs(x) >= 1.f) in_range = false;
-        CHECK(in_range, "settled states should lie in (-1, 1)");
+        // Closed: a float tanh is exactly 1 once its argument passes about 9.
+        for (float x : h.Cube()) if (std::fabs(x) > 1.f) in_range = false;
+        CHECK(in_range, "settled states should lie in [-1, 1]");
 
         HopfieldConfig c1 = c; c1.sweep_budget = 1;
         Hopfield h1(c1);
@@ -274,6 +277,8 @@ int main()
         CHECK(trained.SweepCount() == sweeps && trained.Cube().size() == 64, "d %zu LoadWeights should leave the latch record", d);
     }
 
-    std::printf("smoketest: %d checks, %d failed\n", checks, failures);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    std::printf("smoketest: %d checks, %d failed, %.3f s\n", checks, failures, seconds);
     return failures != 0;
 }
