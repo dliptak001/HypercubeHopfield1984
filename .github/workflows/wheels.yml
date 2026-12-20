@@ -73,6 +73,8 @@ jobs:
             arch: none
           - os: macos-15
             arch: none
+          - os: macos-26
+            arch: none
 
     steps:
       - uses: actions/checkout@v6
@@ -108,6 +110,8 @@ jobs:
           - os: windows-latest
             arch: none
           - os: macos-15
+            arch: none
+          - os: macos-26
             arch: none
           - os: macos-15-intel
             arch: x86-64-v2
