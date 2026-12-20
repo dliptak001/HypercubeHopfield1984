@@ -45,7 +45,10 @@ pip install hypercube-hopfield1984
 Import as `import hypercube_hopfield1984 as hh` (PyPI name
 `hypercube-hopfield1984`). Wheels cover Python 3.10 through 3.14 on common
 Windows (x64), Linux (x86_64, aarch64), and macOS (x86_64, arm64) builds.
-NumPy is the only runtime dependency.
+The Linux wheels need glibc 2.28 or later and the macOS wheels macOS 13 or
+later. The x86_64 wheels for Linux and macOS need a processor with the
+x86-64-v2 instruction set (SSE4.2 and POPCNT). NumPy is the only runtime
+dependency.
 
 ### From source (full repository)
 
@@ -113,9 +116,7 @@ N = net.N                                   # 1024; distance is dim // 2 = 5
 
 rng = np.random.default_rng(0)
 patterns = rng.uniform(-1, 1, (50, N)).astype(np.float32)
-for _ in range(50):
-    for p in patterns:
-        net.train(p)                        # deepen each pattern's well
+net.train_batch(patterns, passes=50)        # 50 rounds over the patterns
 
 latch = net.latch(patterns[0])              # (N,) float32: the settled cube
 print(net.sweep_count, net.at_rest)         # a few sweeps, True
@@ -155,10 +156,10 @@ came to rest.
 ### Separate instances on threads
 
 One instance is not thread-safe, but the extension releases the GIL during
-`latch`, `latch_batch`, `train`, `train_batch`, `energy`, and a weights load, so separate instances on
-separate `threading.Thread` workers get real parallelism. The C++
-benchmark runs one instance per grid cell on a worker pool; the same
-pattern works here with one `Hopfield` per thread.
+`latch`, `latch_batch`, `train`, `train_batch`, `energy`, and a weights
+load, so separate instances on separate `threading.Thread` workers get
+real parallelism. The C++ benchmark runs one instance per grid cell on a
+worker pool; the same pattern works here with one `Hopfield` per thread.
 
 ## What a latch is
 
@@ -183,7 +184,8 @@ exposure  (2^k floats, tiled onto the cube)
   **C(dim, distance)** neighbors; the graph is implicit in the indices,
   nothing is stored but the weights.
 - Every rewrite is a single-vertex descent on Hopfield's energy, so the
-  settle stops at a stationary point of it for this exposure as input.
+  settle heads for a stationary point of it for this exposure as input. It
+  stops within `rest_tolerance` of one, or at `sweep_budget`.
 - The exposure never stops pulling: a stored pattern comes back nearly
   as it went in, a damaged one is repaired toward its stored form, a
   novel one is moved toward the nearest thing the memory knows.
@@ -226,8 +228,11 @@ net = hh.Hopfield(
 | `distance` | `int` | max(1, dim // 2) | Hamming distance between neighbors, **[1, max(1, dim // 2)]**. Degree C(dim, distance) is the capacity lever; the default is the most neighbors a dim allows and the largest weight matrix. |
 
 **Sizing note:** the weight matrix is `4 · N · degree` bytes. dim 10 at
-distance 5 is 1 MB; dim 12 at distance 6 is 15 MB. A configuration that
-does not fit raises `MemoryError` with the byte count.
+distance 5 is 1 MB; dim 12 at distance 6 is 15 MB; dim 14 at distance 7 is
+225 MB; dim 16 at distance 8 is 3.4 GB. Those are the distances the
+default picks, the largest for each dim, so pass a smaller `distance` on a
+large cube. A configuration that does not fit raises `MemoryError` with
+the byte count.
 
 ### Methods
 
@@ -261,6 +266,8 @@ does not fit raises `MemoryError` with the byte count.
   carries, so a short exposure repeats on every copy of the low-k cube.
   Values outside [-1, 1] are accepted by `train` and `latch`; `energy`
   requires its state in [-1, 1], which every settled cube satisfies.
+  Finite is the only check: a value so large that a field overflows a
+  float32 can leave NaN in the cube.
 - **Weights** are N rows of degree floats, row v in mask order (masks are
   every dim-bit integer with `distance` bits set, ascending), each edge
   present in both endpoints' rows with the same value. `net.weights`
@@ -279,9 +286,11 @@ does not fit raises `MemoryError` with the byte count.
 ## Error handling
 
 Python-side checks raise `ValueError` with a short message (bad `dim`,
-`sweep_budget`, `distance`, or `seed`; a weights array of the wrong
-length). Native `std::invalid_argument`, from the C++ constructor's range
-checks and from `latch` / `train` / `energy` / a weights load, maps to
+`sweep_budget`, `distance`, or `seed`; a negative `input_gain`; a
+`passes` below 1; a batch not shaped (count, ...); a weights array of the
+wrong length). Native `std::invalid_argument`, from the C++ constructor's range
+checks and from `latch` / `train` / their batch forms / `energy` / a
+weights load, maps to
 `ValueError`; `cube`, `sweep_count`, and `at_rest` before the first `latch`
 raise `RuntimeError`; a weight matrix that does not fit raises
 `MemoryError` with the byte count.
@@ -318,8 +327,9 @@ net2 = hh.Hopfield.load("memory.pkl")   # same ctor knobs + weights; unlatched
 
 A pickle captures the whole product: the network reconstructs from the
 constructor knobs and the weight array is loaded verbatim. `latch` on the
-loaded instance reproduces the original bit for bit, and `train` continues
-from the stored weights.
+loaded instance reproduces the original bit for bit with the same wheel (a
+wheel for another platform can differ in the last bits), and `train`
+continues from the stored weights.
 
 The raw weight array is also yours through `net.weights` (settable), so any
 external format, `np.save`, HDF5, a database, works without pickle. Gain,

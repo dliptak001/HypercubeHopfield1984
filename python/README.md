@@ -36,65 +36,14 @@ knows, by an amount that says how familiar it is. If you want a clean
 retrieval from a cue, use a modern Hopfield network; if you want a signal
 bent by experience and passed on, use this one.
 
-There is one class, `Hopfield`, and it stays a float network throughout:
-nothing is ever rounded to ±1. It stands beside
-[HypercubeHopfield](https://github.com/dliptak001/HypercubeHopfield), the
-modern (dense, softmax-over-patterns) Hopfield network in the same family,
-which does the retrieval this one does not.
-
 ---
-
-<p align="center">
-  <strong>HypercubeAI ecosystem</strong><br/>
-</p>
-
-<p align="center">
-  <a href="https://github.com/dliptak001/HypercubeCascade"><strong>HypercubeCascade</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeCNN"><strong>HypercubeCNN</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeESN"><strong>HypercubeESN</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeEtalon"><strong>HypercubeEtalon</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeHopfield"><strong>HypercubeHopfield</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeHopfield1984"><strong>HypercubeHopfield1984</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeLCN"><strong>HypercubeLCN</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeWorldModel"><strong>HypercubeWorldModel</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeWTF"><strong>HypercubeWTF</strong></a>
-</p>
-
-<p align="center">
-  📄 Foundational paper:
-  <a href="https://github.com/dliptak001/HypercubeHopfield1984/blob/master/docs/Boolean_hypercubes_as_a_neural_substrate.pdf"><em>Boolean Hypercubes as a Neural Substrate</em></a>
-  (D.&nbsp;C.&nbsp;Liptak, 2026)
-</p>
 
 HypercubeHopfield1984 is an experiment in the **HypercubeAI** project,
 our quest to systematically re-implement classical neural architectures
 on a Boolean hypercube topology instead of Euclidean grids or random
-graphs. The central thesis is "topology-native intelligence": the
-hypercube's algebraic structure (vertex-transitive symmetry, Hamming
-geometry, bitwise addressing) can serve as a first-class computational
-substrate.
-
-- **A topology you don't store**: connectivity is implicit in the vertex
-  indices, and the neighborhood is programmable. Two vertices are joined
-  when their indices differ in exactly `distance` bits, so stepping to a
-  neighbor is one XOR with a `distance`-bit mask. The dimension and that
-  one number fix the whole graph, from the hypercube at distance 1 to the
-  middle shell at dim/2.
-- **Perfect homogeneity**: every vertex has the same degree and the same
-  local world, so the dynamics mean the same thing everywhere.
-- **Cheap navigation**: each neighbor is a few bit operations on the
-  vertex index, not a pointer chase through a stored edge list.
-
-Each product in the family is a different architecture on that same
-foundation.
+graphs. The central thesis is the hypercube's algebraic structure
+(vertex-transitive symmetry, Hamming geometry, bitwise addressing) can
+serve as a first-class computational substrate.
 
 ---
 
@@ -110,8 +59,9 @@ A settle rewrites each vertex to tanh(gain · hᵥ), where the local field hᵥ
 is the weighted sum of its neighbors' states plus the input current, the
 input gain times the pattern's value at that vertex. The vertices are
 rewritten one popcount class at a time, in place, so every rewrite is a
-descent on Hopfield's energy and the settle stops at a stationary point of
-it. Training adds η · eᵥ · eᵤ to every edge and clamps it to [−1, 1].
+descent on Hopfield's energy. The settle stops when a sweep moves no vertex
+by more than the rest tolerance, or when the sweep budget is spent.
+Training adds η · eᵥ · eᵤ to every edge and clamps it to [−1, 1].
 The full description, with the energy, the sweep, and the measured
 operating points, is in
 [docs/hopfield.md](https://github.com/dliptak001/HypercubeHopfield1984/blob/master/docs/hopfield.md).
@@ -135,7 +85,9 @@ Package name on PyPI: **`hypercube-hopfield1984`**. Import name:
 **`hypercube_hopfield1984`**. Main type: **`hh.Hopfield`**.
 
 Wheels target Python 3.10 through 3.14 on common Windows, Linux, and macOS
-machines. Runtime dependency: NumPy only.
+machines: glibc 2.28 or later on Linux, macOS 13 or later, and on Intel
+and AMD machines running Linux or macOS a processor with the x86-64-v2
+instruction set. Runtime dependency: NumPy only.
 
 ### From source (full repository)
 
@@ -177,9 +129,7 @@ N = net.N                                   # 1024; distance is dim // 2 = 5
 
 rng = np.random.default_rng(0)
 patterns = rng.uniform(-1, 1, (50, N)).astype(np.float32)
-for _ in range(50):
-    for p in patterns:
-        net.train(p)                        # deepen each pattern's well
+net.train_batch(patterns, passes=50)        # 50 rounds over the patterns
 
 latch = net.latch(patterns[0])              # (N,) float32: the settled cube
 print(net.sweep_count, net.at_rest)
@@ -192,8 +142,8 @@ loaded = hh.Hopfield.load("memory.pkl")
 The operating point above (dim 10, distance 5, gain 0.03, input gain 20,
 η 0.003) is the measured one: a stored pattern comes back with cosine
 0.987 to itself and a pattern with a quarter of its sites randomized is
-repaired from cosine 0.75 to 0.85. The rows for dim 11 and 12 are one
-rule, gain = 7.56 / degree and input gain = degree / 12.6.
+repaired from cosine 0.75 to 0.85. The measured points for dim 11 and 12
+follow one rule, gain = 7.56 / degree and input gain = degree / 12.6.
 
 ---
 
@@ -272,8 +222,16 @@ Apache 2.0.
 | N | Vertex count, N = 2ᵈⁱᵐ. The length of a cube. |
 | distance | Hamming distance between neighbors, 1 through max(1, dim // 2). Left unset it is max(1, dim // 2). |
 | degree | Neighbors per vertex, C(dim, distance). |
+| mask | An index with exactly `distance` bits set. A neighbor of v is v XOR a mask. |
 | exposure | The caller's pattern: 2ᵏ finite floats, k ≤ dim. |
+| cube | The network's state: one float per vertex. |
 | latch | The settled cube `latch` returns: the exposure pulled toward what the memory has stored. |
+| popcount | The number of 1-bits in an index. A sweep rewrites the even-popcount vertices, then the odd. |
+| hᵥ | Local field at vertex v: the weighted sum over its neighbors plus the input current. |
+| eᵥ, eᵤ | The pattern's value at vertex v, or at its neighbor u. |
+| gain | Scale on hᵥ inside tanh. |
+| input gain | Scale of the input current, input gain · eᵥ. Left unset it is 0.6 / gain. |
+| η | The training step per pattern on an edge weight. |
 | sweep | One in-place rewrite of every even-popcount vertex in index order, then every odd-popcount vertex. |
 | settle | Sweeps repeated until one moves every vertex by at most rest_tolerance, or sweep_budget is spent. |
 | rest_tolerance | The largest move at one vertex that still counts as rest. Finite, 0.001 or more; default 0.01. Reaching it ends the settle with `at_rest` True. |

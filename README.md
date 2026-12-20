@@ -32,66 +32,14 @@ how familiar it is. If you want a clean retrieval from a cue, use a
 modern Hopfield network; if you want a signal bent by experience and
 passed on, use this one.
 
-There is one class, `Hopfield`, and it stays a float network throughout:
-nothing is ever rounded to ±1. It stands beside
-[HypercubeHopfield](https://github.com/dliptak001/HypercubeHopfield), the
-modern (dense, softmax-over-patterns) Hopfield network in the same family,
-which does the retrieval this one does not; this is the classical graded
-model.
-
 ---
-
-<p align="center">
-  <strong>HypercubeAI ecosystem</strong><br/>
-</p>
-
-<p align="center">
-  <a href="https://github.com/dliptak001/HypercubeCascade"><strong>HypercubeCascade</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeCNN"><strong>HypercubeCNN</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeESN"><strong>HypercubeESN</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeEtalon"><strong>HypercubeEtalon</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeHopfield"><strong>HypercubeHopfield</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeHopfield1984"><strong>HypercubeHopfield1984</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeLCN"><strong>HypercubeLCN</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeWorldModel"><strong>HypercubeWorldModel</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/dliptak001/HypercubeWTF"><strong>HypercubeWTF</strong></a>
-</p>
-
-<p align="center">
-  📄 Foundational paper:
-  <a href="docs/Boolean_hypercubes_as_a_neural_substrate.pdf"><em>Boolean Hypercubes as a Neural Substrate</em></a>
-  (D.&nbsp;C.&nbsp;Liptak, 2026)
-</p>
 
 HypercubeHopfield1984 is an experiment in the **HypercubeAI** project —
 our quest to systematically re-implement classical neural architectures
 on a Boolean hypercube topology instead of Euclidean grids or random
-graphs. The central thesis is "topology-native intelligence": the
-hypercube's algebraic structure (vertex-transitive symmetry, Hamming
-geometry, bitwise addressing) can serve as a first-class computational
-substrate.
-
-- **A topology you don't store** — connectivity is implicit in the vertex
-  indices, and the neighborhood is programmable: two vertices are joined
-  when their indices differ in exactly `distance` bits, so stepping to a
-  neighbor is one XOR with a `distance`-bit mask. The dimension and that
-  one number fix the whole graph, from the hypercube at distance 1 to the
-  middle shell at dim/2.
-- **Perfect homogeneity** — every vertex has the same degree and the same
-  local world, so the dynamics mean the same thing everywhere.
-- **Cheap navigation** — each neighbor is a few bit operations on the
-  vertex index, not a pointer chase through a stored edge list.
-
-Each product in the family is a different architecture on that same
-foundation.
+graphs. The central thesis is the hypercube's algebraic structure
+(vertex-transitive symmetry, Hamming geometry, bitwise addressing) can
+serve as a first-class computational substrate.
 
 ---
 
@@ -107,8 +55,9 @@ A settle rewrites each vertex to tanh(gain · hᵥ), where the local field hᵥ
 is the weighted sum of its neighbors' states plus the input current, the
 input gain times the pattern's value at that vertex. The vertices are
 rewritten one popcount class at a time, in place, so every rewrite is a
-descent on Hopfield's energy and the settle stops at a stationary point of
-it. Training adds η · eᵥ · eᵤ to every edge and clamps it to [−1, 1].
+descent on Hopfield's energy. The settle stops when a sweep moves no vertex
+by more than the rest tolerance, or when the sweep budget is spent.
+Training adds η · eᵥ · eᵤ to every edge and clamps it to [−1, 1].
 The full description, with the energy, the sweep, and the measured
 operating points, is in [docs/hopfield.md](docs/hopfield.md).
 
@@ -140,7 +89,9 @@ net.LoadWeights(stored);                             // a vector read back from 
 shorter pattern is repeated onto every copy of the low-k cube. The class
 never keeps a pointer into a caller's buffer, and the spans it returns are
 overwritten in place by later calls — copy them out if you need them to
-last. It reads and writes no files. The integration guide, with the
+last. It reads and writes no files. With many patterns in hand,
+`net.Train(all, count, passes)` and `net.Latch(all, count, cubes)` do the
+loops in one call, with the same result in less time. The integration guide, with the
 knobs, the error contract, and persistence, is
 [docs/CPP_SDK.md](docs/CPP_SDK.md).
 
@@ -160,27 +111,11 @@ latch = net.latch(pattern)              # (N,) float32: the settled cube
 ```
 
 The same class one-to-one: `train`, `train_batch`, `latch`, `latch_batch`,
-`energy`, `weights` (settable), `sweep_count`, `at_rest`, and pickle. Wheels for Python 3.10
-through 3.14 on Windows, Linux, and macOS; the package source is under
+`energy`, `weights` (settable), `sweep_count`, `at_rest`, and pickle.
+Wheels for Python 3.10 through 3.14 on Windows, Linux, and macOS; the
+package source is under
 [python/](python/README.md) and the API reference is
 [docs/Python_SDK.md](docs/Python_SDK.md).
-
-## Operating points
-
-Measured with 50 stored patterns and 50 training passes. "Stored" is a
-stored pattern latched as itself, as cosine and RMS error; "repair" is the
-cosine to the pattern after an exposure with a quarter of its sites
-randomized settles, from 0.75 before.
-
-| dim | distance | degree | η | gain | input gain | stored cos / RMS | repair |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 10 | 5 | 252 | 0.003 | 0.030 | 20 | 0.987 / 0.14 | 0.85 |
-| 11 | 5 | 462 | 0.003 | 0.0164 | 36.7 | 0.991 / 0.14 | 0.85 |
-| 12 | 6 | 924 | 0.003 | 0.0082 | 73.3 | 0.992 / 0.14 | 0.85 |
-
-The rows are one rule: gain = 7.56 / degree, input gain = degree / 12.6.
-How the numbers were measured, and why they come out the same at every
-dimension, is in [docs/hopfield.md](docs/hopfield.md).
 
 ## Building
 
@@ -204,11 +139,12 @@ Targets: `HypercubeHopfield1984Core` (the library; link it from your own
 CMake project with `add_subdirectory` and `target_link_libraries`),
 `hopfield_example`, `hopfield_smoketest` (registered with CTest), and
 `hopfield_recall_benchmark` (the measurement tool behind the operating
-points; `tune|table|scale|time dim [P] [d] [exemplars.bin]`, where `time`
-runs one network on one thread and prints the seconds spent in training
-and in latching). Both read
-`data/exemplars.bin`, fifty patterns of 1024 float32 values bundled with
-the repository; the path is compiled in, so they run from any directory.
+points; `[table|tune|scale|time [dim [patterns [distance [file]]]]]`, or
+`help` for what each one means; `time` runs one network on one thread and
+prints the seconds spent in training and in latching). The example and the
+benchmark read `data/exemplars.bin`, fifty patterns of 1024 float32 values
+bundled with the repository; the path is compiled in, so they run from any
+directory.
 The example takes another file as its one argument and the benchmark as its
 fifth. When a file cannot be opened the example synthesizes its patterns
 from a fixed seed and the benchmark says how many it read.

@@ -80,7 +80,7 @@ checks are written on the exponent bits so they hold under it.
 | Binary | Role |
 |--------|------|
 | `hopfield_example` | Stores the fifty bundled exemplars (up to 200 from a file that holds more) at the dim 10 operating point, then prints what a settle does with a stored exemplar, a damaged copy of one, and a damaged pattern it never saw, with a line on how to read each figure |
-| `hopfield_recall_benchmark` | Stored, repair, and novelty scores across parameter grids; the tool behind the README's operating-point table. Its `time` mode runs one network on one thread and prints the seconds spent in `Train`, `Energy`, and `Latch`. Every mode says what it measured, what each column means, and how to read the result; `help` lists the arguments |
+| `hopfield_recall_benchmark` | Stored, repair, and novelty scores across parameter grids; the tool behind the operating-point table in [hopfield.md](hopfield.md). Its `time` mode runs one network on one thread and prints the seconds spent in `Train`, `Energy`, and `Latch`. Every mode says what it measured, what each column means, and how to read the result; `help` lists the arguments |
 | `hopfield_smoketest` | The API contract, one printed line per check; registered with CTest |
 
 Both examples default to `data/exemplars.bin` (fifty patterns of 1024
@@ -100,8 +100,9 @@ novel:   cosine to itself 0.999
 ```
 
 With one pattern stored and gain · input gain at 0.5, the stranger passes
-through nearly unchanged; the README's operating point, with fifty
-patterns stored, is where novelty shows as a measured move.
+through nearly unchanged; the dim 10 operating point in
+[hopfield.md](hopfield.md), with fifty patterns stored, is where novelty
+shows as a measured move.
 
 ```cpp
 #include "Hopfield.h"
@@ -213,7 +214,8 @@ exposure  (2^k floats, tiled onto the cube)
   **C(dim, distance)** neighbors; the graph is implicit in the indices
   (a neighbor is one XOR away), nothing is stored but the weights.
 - Every rewrite is a single-vertex descent on Hopfield's energy, so the
-  settle stops at a stationary point of E for this exposure as input.
+  settle heads for a stationary point of E for this exposure as input. It
+  stops within the rest tolerance of one, or at the sweep budget.
 - The exposure never stops pulling: a stored pattern comes back nearly
   as it went in, a damaged one is repaired toward its stored form, a
   novel one is moved toward the nearest thing the memory knows.
@@ -252,16 +254,18 @@ struct HopfieldConfig {
 | `gain` | Of order 1 / degree keeps a trained field in tanh's working range; the rule is 7.56 / degree |
 | `input_gain` | Of order degree / 10 balances the weight sum; the rule is degree / 12.6, which with the rule's gain puts gain · input gain at 0.6. Left at −1 it becomes 0.6 / gain, the same product for any gain; `Config()` returns the value in use |
 | `eta` | 0.003 at 50 passes over 50 patterns. Keep eta · passes · √patterns well under 4 so weights stay off the clamp |
-| `sweep_budget`, `rest_tolerance` | The defaults, 10 and 0.01: a trained settle takes 2 to 3 sweeps; the budget is the stop for a cube still moving. 20 is the most a budget can be, and 0.001 the least a tolerance can be |
+| `sweep_budget`, `rest_tolerance` | The defaults, 10 and 0.01: a trained settle takes about 3 sweeps; the budget is the stop for a cube still moving. 20 is the most a budget can be, and 0.001 the least a tolerance can be |
 | `init_scale`, `seed` | Leave at 0 for Hopfield's model. Above 0 gives a reproducible random start |
 
-The README's operating-point table and [hopfield.md](hopfield.md),
-"Operating points", say how those were measured.
+[hopfield.md](hopfield.md), "Operating points", says how those were
+measured.
 
 **Sizing note:** the weight matrix is `4 · N · degree` bytes. dim 10 at
-distance 5 is 1 MB; dim 12 at distance 6 is 15 MB; at the top of the dim
-range allocation itself is the limit, and the constructor's failure mode
-there is `std::bad_alloc`.
+distance 5 is 1 MB; dim 12 at distance 6 is 15 MB; dim 14 at distance 7 is
+225 MB; dim 16 at distance 8 is 3.4 GB. Those are the distances a
+`distance` left unset picks, the largest for each dim, so set a smaller
+one on a large cube. At the top of the dim range allocation itself is the
+limit, and the constructor's failure mode there is `std::bad_alloc`.
 
 ### Hopfield
 
@@ -300,7 +304,8 @@ it off. A moved-from instance may only be assigned to or destroyed.
   k bits of a vertex index name the value it carries, so a short exposure
   repeats on every copy of the low-k cube. Values outside [−1, 1] are
   accepted by `Train` and `Latch`; `Energy` requires its state in [−1, 1],
-  which every settled cube satisfies.
+  which every settled cube satisfies. Finite is the only check: a value so
+  large that a field overflows a float can leave NaN in the cube.
 - **Weights** are N rows of degree floats, row v in mask order (masks are
   every dim-bit integer with `distance` bits set, ascending), each edge
   present in both endpoints' rows with the same value.
@@ -319,6 +324,12 @@ exposure, and `LoadWeights` on a bad blob. `Cube`, `SweepCount`, and
 `AtRest` throw `std::logic_error` before the first `Latch`. Oversized
 configs throw `std::bad_alloc` from allocation.
 
+The many-exposure `Train` and `Latch` also throw `std::invalid_argument`
+on a count of 0, a `passes` of 0, a total length that is not count
+exposures, a `cubes`, `sweeps`, or `at_rest` of the wrong length, or spans
+that overlap, and `std::bad_alloc` when their working memory does not fit.
+A call that throws has changed nothing.
+
 Typical mistakes:
 
 | Symptom / assumption | Fix |
@@ -327,6 +338,7 @@ Typical mistakes:
 | Construct throws on distance | Valid range is [1, max(1, dim / 2)], or 0 for max(1, dim / 2); above the middle shell the degrees repeat |
 | Construct throws on `sweep_budget` or `rest_tolerance` | The budget is 1 through 20 and the tolerance is 0.001 or more; 0 is not a tolerance |
 | Throw on `Latch` or `Train` | Length must be a power of two in [1, N] and every value finite |
+| Throw on the many-exposure `Latch` | `cubes` holds count · N floats and does not overlap the exposures; `sweeps` and `at_rest` are empty or count long |
 | Throw on `Energy` | The state must lie in [−1, 1]; the input may be anything finite |
 | `Cube` throws | No `Latch` has run yet; check `Latched()` |
 | Latch returns the exposure unchanged | Weights are still near zero, or gain · input gain is near 1 so the current dominates; train more or lower `input_gain` |
@@ -348,8 +360,9 @@ Write the vector with any format you like; on load, reconstruct a
 count and layout) and `LoadWeights` the exact-length array. Gain, input
 gain, sweep budget, and rest tolerance do not touch the weights, so one
 trained memory can be loaded under any of them. `Latch` on the reloaded
-instance reproduces the original bit for bit. The Python surface pickles
-the same thing (config + weights).
+instance reproduces the original bit for bit on the same build; another
+compiler or other flags can differ in the last bits. The Python surface
+pickles the same thing (config + weights).
 
 ## Limitations
 
@@ -360,10 +373,9 @@ the same thing (config + weights).
   `Train` rewrites all `N · degree` weights, and `Energy` visits each of
   the `N · degree / 2` edges once.
 - Memory: `4 · N · degree` bytes of weights, four arrays of N floats, and
-  one of degree floats,
-  allocated once in the constructor and never reallocated. The
-  many-exposure `Train` and the many-exposure `Latch` are the two calls
-  that allocate working memory of their own.
+  one of degree floats, allocated once in the constructor and never
+  reallocated. The many-exposure `Train` and the many-exposure `Latch` are
+  the two calls that allocate working memory of their own.
 - The settle is sequential by design: the in-place index order is what
   makes every rewrite a descent, so there is no parallel sweep.
 - There is no built-in noise, corruption, or packing helper; the examples
