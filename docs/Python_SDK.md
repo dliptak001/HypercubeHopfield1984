@@ -46,14 +46,22 @@ later. The x86_64 wheels for Linux and macOS need a processor with the
 x86-64-v2 instruction set (SSE4.2 and POPCNT). NumPy is the only runtime
 dependency; the C++ core is compiled into the wheel.
 
-### From source (full repository)
+### From source
 
-Compile only from a **full clone** of HypercubeHopfield1984. The extension
-compiles the C++ core (`Hopfield.cpp`) that sits **outside** the `python/`
-package directory; a `python/`-only tree is not enough.
+Requirements: Python 3.10+, a C++23 compiler (GCC 13+, Clang 17+, MSVC
+2022+), and CMake 3.20+. pip fetches the build tools, scikit-build-core
+and pybind11, itself.
 
-Requirements: Python 3.10+, C++23 compiler (GCC 13+, Clang 17+, MSVC
-2022+), CMake 3.20+, scikit-build-core, pybind11, NumPy.
+**From PyPI.** On a system with no matching wheel,
+`pip install hypercube-hopfield1984` downloads the source package and
+compiles it. The source package holds the C++ core, so it needs nothing
+else. To compile even where a wheel exists:
+
+```bash
+pip install --no-binary hypercube-hopfield1984 hypercube-hopfield1984
+```
+
+**From a copy of the repository:**
 
 ```bash
 git clone https://github.com/dliptak001/HypercubeHopfield1984.git

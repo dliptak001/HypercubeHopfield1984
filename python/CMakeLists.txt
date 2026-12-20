@@ -35,7 +35,21 @@ else()
 endif()
 
 # ── Core source compiled directly into the module (PIC required) ──
-set(CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+# In a clone of the repository it sits at the root, one level up. In the
+# source package from PyPI it sits in core/, where pyproject.toml
+# (sdist.force-include) puts a copy. The repository is tried first.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Hopfield.cpp")
+    set(CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/core/Hopfield.cpp")
+    set(CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/core")
+else()
+    message(FATAL_ERROR
+        "Hopfield.cpp was not found, in ../ or in core/. Build from a clone "
+        "of https://github.com/dliptak001/HypercubeHopfield1984 "
+        "(pip install ./python), or from the hypercube-hopfield1984 source "
+        "package on PyPI.")
+endif()
+message(STATUS "hypercube_hopfield1984 core sources: ${CORE_DIR}")
 set(CORE_SOURCES
     ${CORE_DIR}/Hopfield.cpp
 )

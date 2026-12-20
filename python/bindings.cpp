@@ -21,7 +21,7 @@
 #include <span>
 #include <vector>
 
-#include "../Hopfield.h"
+#include "Hopfield.h"
 
 namespace py = pybind11;
 

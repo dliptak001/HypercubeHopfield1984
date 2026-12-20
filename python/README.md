@@ -90,12 +90,13 @@ machines: glibc 2.28 or later on Linux, macOS 13 or later, and on Intel
 and AMD machines running Linux or macOS a processor with the x86-64-v2
 instruction set. Runtime dependency: NumPy only.
 
-### From source (full repository)
+### From source
 
-To compile the extension yourself, clone this **entire** repository (not a
-minimal source-only download of the `python/` folder alone; the C++ core
-lives next to `python/`). You need Python 3.10+, a C++23 compiler, and
-CMake ≥ 3.20.
+You need Python 3.10+, a C++23 compiler, and CMake ≥ 3.20.
+
+On a system with no matching wheel, `pip install hypercube-hopfield1984`
+downloads the source package and compiles it; the source package holds
+the C++ core. To compile from a copy of the repository instead:
 
 ```bash
 git clone https://github.com/dliptak001/HypercubeHopfield1984.git
