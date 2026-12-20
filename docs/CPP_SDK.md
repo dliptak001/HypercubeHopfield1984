@@ -206,8 +206,8 @@ exposure  (2^k floats, tiled onto the cube)
 
 ## API reference
 
-The signatures and their full contracts are in **`Hopfield.h`**, where
-every call is documented. This section is a summary.
+The signatures are in **`Hopfield.h`**, with a short comment on each
+call. This guide has the detail.
 
 ### Configuration
 
