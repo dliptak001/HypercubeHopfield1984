@@ -224,7 +224,7 @@ docs/hopfield.md               the full description
 docs/CPP_SDK.md                C++ integration guide
 docs/Python_SDK.md             Python API reference
 data/exemplars.bin             the fifty exemplars behind the operating points
-examples/example.cpp           training on the exemplars at the operating point
+examples/example.cpp           recall, repair, and a stranger at the operating point
 examples/recall_benchmark.cpp  recall, repair, and novelty across parameter grids
 test/smoketest.cpp             the API contract, one printed line per check
 python/                        the pip package: bindings, tests, example
